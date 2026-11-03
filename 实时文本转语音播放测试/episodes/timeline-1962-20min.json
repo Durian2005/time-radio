@@ -1,0 +1,26 @@
+{
+  "id": "1962-20min",
+  "title": "1962 年 · 整期（20 分钟演示版）",
+  "note": "archive 与 music 是预生成素材；live 是现场生成。大事件素材（M3）到位后，把 archive 的 url 换成真实新闻段即可，其余不用动。live 段数按「实测语速 4.69 字/秒 × 约 270 字」配平，8 段约 7:40。",
+  "builtAt": "2026-10-28",
+  "liveCount": 8,
+  "liveDurEstimate": 58,
+  "items": [
+    { "type": "archive", "name": "开场与报时", "url": "/media/dist/archive/a1.mp3", "dur": 84.5 },
+    { "type": "live", "name": "小事件一" },
+    { "type": "music", "name": "年代音乐一", "url": "/media/dist/music/m1.mp3", "dur": 38 },
+    { "type": "live", "name": "小事件二" },
+    { "type": "archive", "name": "大事件一", "url": "/media/dist/archive/b1.mp3", "dur": 210 },
+    { "type": "live", "name": "小事件三" },
+    { "type": "music", "name": "年代音乐二", "url": "/media/dist/music/m2.mp3", "dur": 38 },
+    { "type": "live", "name": "小事件四" },
+    { "type": "archive", "name": "大事件二", "url": "/media/dist/archive/c1.mp3", "dur": 210 },
+    { "type": "live", "name": "小事件五" },
+    { "type": "music", "name": "年代音乐三", "url": "/media/dist/music/m3.mp3", "dur": 38 },
+    { "type": "live", "name": "小事件六" },
+    { "type": "archive", "name": "大事件三", "url": "/media/dist/archive/d1.mp3", "dur": 211 },
+    { "type": "live", "name": "小事件七" },
+    { "type": "live", "name": "小事件八" },
+    { "type": "music", "name": "年代音乐四", "url": "/media/dist/music/m4.mp3", "dur": 39 }
+  ]
+}

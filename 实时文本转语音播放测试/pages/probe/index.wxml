@@ -1,0 +1,79 @@
+<view class="wrap">
+
+  <view class="hd">
+    <view class="kicker">GATE 0 · 探针</view>
+    <view class="h1">锁屏之后，还响不响</view>
+    <view class="sub">这一页只干一件事：验证 BackgroundAudioManager 在手机锁屏 / 切后台后是否继续播放。别的都不测。</view>
+  </view>
+
+  <!-- 播放控制 -->
+  <view class="card">
+    <view class="lab">音频地址（必须是 https）</view>
+    <input class="inp" value="{{url}}" bindinput="onUrlInput" placeholder="https://..." confirm-type="done" />
+    <view class="hint">建议换成一条 3–5 分钟的公版音乐；默认那条只有几秒，只够验证「能出声」。</view>
+
+    <view class="row">
+      <view class="btn primary" bindtap="onPlay">播放</view>
+      <view class="btn" bindtap="onPause">暂停</view>
+      <view class="btn" bindtap="onStop">停止</view>
+    </view>
+
+    <view class="row between">
+      <view class="sw">
+        <text class="swlab">循环播放</text>
+        <switch checked="{{loop}}" bindchange="onLoopChange" color="#c0563f" />
+      </view>
+      <view class="btn ghost" bindtap="onReset">清空记录</view>
+    </view>
+  </view>
+
+  <!-- 证据 -->
+  <view class="card">
+    <view class="lab">三个证据（锁屏 30 分钟后回来看这里）</view>
+
+    <view class="stats">
+      <view class="stat">
+        <view class="n">{{rounds}}</view>
+        <view class="t">播完次数</view>
+      </view>
+      <view class="stat">
+        <view class="n">{{maxCurText}}</view>
+        <view class="t">本轮最远</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{lastTickText}}</view>
+        <view class="t">最后心跳</view>
+      </view>
+    </view>
+
+    <view class="clock">现在 <text class="mono">{{nowText}}</text> · 已过 <text class="mono">{{elapsedText}}</text> · 平均每圈 <text class="mono">{{avgText}}</text></view>
+
+    <view class="judge">
+      <view class="jrow"><text class="tag green">式</text>平均每圈 ≈ 2 秒 = 全程在播；明显大于 2 秒 = 中间断过</view>
+      <view class="jrow"><text class="tag green">绿</text>播完次数在涨，最后心跳 = 你解锁的时刻</view>
+      <view class="jrow"><text class="tag yellow">黄</text>能播但中途停过一次，最后心跳停在半路</view>
+      <view class="jrow"><text class="tag red">红</text>播完次数不动、本轮最远不动、心跳停在锁屏后不久</view>
+    </view>
+  </view>
+
+  <!-- 日志 -->
+  <view class="card">
+    <view class="lab between">
+      <text>事件日志（{{logs.length}}）</text>
+      <text class="copy" bindtap="onCopy">复制</text>
+    </view>
+    <scroll-view scroll-y class="logbox">
+      <view wx:for="{{logs}}" wx:key="i" class="logitem {{item.e}}">
+        <text class="lt">{{item.t}}</text>
+        <text class="le">{{item.e}}</text>
+        <text class="lv">{{item.v}}</text>
+      </view>
+      <view wx:if="{{logs.length === 0}}" class="empty">还没有事件</view>
+    </scroll-view>
+  </view>
+
+  <view class="foot">改主意只追加 —— 结果记进 DECISIONS.md，截图贴群里</view>
+  <navigator class="navlink" url="/pages/play/index">去「整期播放」→</navigator>
+  <navigator class="navlink" url="/pages/gap/index">去「段间间隙」→</navigator>
+
+</view>

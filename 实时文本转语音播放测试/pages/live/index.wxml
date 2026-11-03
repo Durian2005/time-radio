@@ -1,0 +1,99 @@
+<view class="wrap">
+
+  <view class="hd">
+    <view class="kicker">M2 · 实时链路</view>
+    <view class="h1">文本进来，声音接上</view>
+    <view class="sub">这一段音频并不存在 —— 它是刚刚被合成出来的。调度器拿到文本、调 TTS 出音频、播放器在上一段还在播的时候把它拉到本地，然后无缝接上。要证明的只有一件事：现场生成的内容，老人听不出中间换过。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">调度器地址</view>
+    <input class="inp" value="{{host}}" bindinput="onHost" placeholder="http://10.20.0.1:7797" confirm-type="done" />
+    <view class="hint bad" wx:if="{{hostWarn}}">{{hostWarn}}</view>
+
+    <view class="nrow">
+      <view class="lab">整期编排</view>
+      <view class="hint ninline">存档 4 段（大事件，预生成）· 实时 8 段（现场合成）· 年代音乐 4 段。实时段永远排在存档之后，播大事件的三分半里，后台就把后面几段做完了。</view>
+    </view>
+
+    <view class="row">
+      <view class="btn primary" bindtap="onStart">开始播放</view>
+      <view class="btn" bindtap="onStop">停</view>
+    </view>
+    <view class="row">
+      <view class="btn ghost" bindtap="onRegen">重新生成再播（内容会换一批）</view>
+    </view>
+
+    <view class="state info">{{stage}}</view>
+    <view class="hint">{{planText}}</view>
+  </view>
+
+  <view class="card" wx:if="{{rows.length}}">
+    <view class="lab">分段（毫秒）</view>
+    <view class="thead">
+      <text class="c1">段</text>
+      <text class="c2">方式</text>
+      <text class="c3">合成</text>
+      <text class="c4">出声</text>
+      <text class="c5">间隙</text>
+      <text class="c6">提前</text>
+    </view>
+    <view wx:for="{{rows}}" wx:key="name" class="trow {{item.mode === '兜底' ? 'warnrow' : ''}} {{item.mode === '跳过' ? 'badrow' : ''}}">
+      <text class="c1">{{item.name}}</text>
+      <text class="c2">{{item.mode}}</text>
+      <text class="c3">{{item.synthMs ? item.synthMs : '—'}}</text>
+      <text class="c4">{{item.srcMs}}</text>
+      <text class="c5">{{item.gapMs === null ? '—' : item.gapMs}}</text>
+      <text class="c6">{{item.aheadMs === null ? '—' : item.aheadMs}}</text>
+    </view>
+    <view class="hint">「合成」= 调度器调 TTS 花了多久，发生在上一段播放期间，听众感知不到。「提前」= 这段在上一段播完前多久就已备在本地，正数越大越从容。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">结论</view>
+    <view class="stats">
+      <view class="stat">
+        <view class="n small">{{avgGap}}</view>
+        <view class="t">平均间隙</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{maxGap}}</view>
+        <view class="t">最大间隙</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{stops}}</view>
+        <view class="t">可感知停顿 / 换段</view>
+      </view>
+    </view>
+
+    <view class="clock">总时长 <text class="mono">{{totalDur}}</text> · 预取平均提前 <text class="mono">{{aheadText}}</text> · 换段 <text class="mono">{{stops}}</text></view>
+
+    <view class="state {{verdictKind}}" wx:if="{{verdict}}">{{verdict}}</view>
+
+    <view class="judge">
+      <view class="jrow"><text class="tag green">绿</text>停顿 0 次：生成完全藏在播放窗口里，这就是 V2 达标</view>
+      <view class="jrow"><text class="tag yellow">黄</text>停顿 1 次且 ≤200ms：V2 边缘，通常是某一段现等了</view>
+      <view class="jrow"><text class="tag red">红</text>停顿 ≥2 次：生成没赶上，先看是不是并发把 TTS 拖慢了</view>
+      <view class="jrow"><text class="tag yellow">注</text>「方式」出现「兜底」= 那段合成失败了，声音没断但内容不是原来的</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="lab between">
+      <text>事件日志（{{logs.length}}）</text>
+      <text class="copy" bindtap="onCopy">复制结果</text>
+    </view>
+    <scroll-view scroll-y class="logbox">
+      <view wx:for="{{logs}}" wx:key="i" class="logitem {{item.e}}">
+        <text class="lt">{{item.t}}</text>
+        <text class="le">{{item.e}}</text>
+        <text class="lv">{{item.v}}</text>
+      </view>
+      <view wx:if="{{logs.length === 0}}" class="empty">还没有事件</view>
+    </scroll-view>
+  </view>
+
+  <view class="foot">合成在播放期间完成，换段只等本地文件起播</view>
+  <navigator class="navlink" url="/pages/queue/index">看「预取队列」的数据 →</navigator>
+
+</view>

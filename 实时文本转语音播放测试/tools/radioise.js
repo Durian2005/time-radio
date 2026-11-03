@@ -1,0 +1,192 @@
+#!/usr/bin/env node
+/**
+ * 年代腔音效链 —— 把一段干净的语音/音乐做成「1960 年代半导体收音机」
+ *
+ * 用法：
+ *   node tools/radioise.js <输入音频>            # 同目录产出 -dry.mp3 和 -aged.mp3
+ *   node tools/radioise.js <输入音频> --out <目录>
+ *   node tools/radioise.js <输入音频> --no-noise # 不加底噪
+ *
+ * 设计依据（D-04）：
+ *   年代感来自「频带 + 底噪 + 轻失真」，不来自模型音色。
+ *   所以 TTS 只要把字念清楚，剩下的交给这条 ffmpeg 链。
+ *
+ * 链路的每一步都在模拟一个真实的物理限制：
+ *   highpass 300 / lowpass 3400  —— AM 中波广播的带宽只有 ~5kHz
+ *   equalizer 1800Hz +3dB        —— 老收音机小喇叭的中频鼻音
+ *   acompressor                  —— 广播端的自动增益（声音被「压平」）
+ *   asoftclip tanh               —— 电子管/喇叭的软削波
+ *   tremolo 0.35Hz               —— 轻微衰落（fading），像信号不稳
+ *   anoisesrc pink               —— 底噪，安静时能听见的「沙沙」
+ *   loudnorm                     —— 统一响度，方便盲测对比
+ */
+
+const { spawnSync } = require('child_process')
+const fs = require('fs')
+const path = require('path')
+
+// ---------- 找 ffmpeg ----------
+const CANDIDATES = [
+  'E:\\ffmpeg\\bin\\ffmpeg.exe',
+  'E:\\ffmpeg\\ffmpeg.exe',
+  'ffmpeg'
+]
+
+function findTool(name) {
+  const list = name === 'ffmpeg'
+    ? CANDIDATES
+    : ['E:\\ffmpeg\\bin\\ffprobe.exe', 'E:\\ffmpeg\\ffprobe.exe', 'ffprobe']
+  for (const c of list) {
+    try {
+      const r = spawnSync(c, ['-version'], { encoding: 'utf8', timeout: 15000 })
+      if (r.status === 0) return c
+    } catch (e) { /* 继续试下一个 */ }
+  }
+  return null
+}
+
+const FFMPEG = findTool('ffmpeg')
+if (!FFMPEG) {
+  console.error('❌ 找不到 ffmpeg。请确认已安装，或把 E:\\ffmpeg\\bin 加进 PATH。')
+  process.exit(1)
+}
+
+// ---------- 滤镜链 ----------
+const AGED_FULL =
+  '[0:a]aformat=channel_layouts=mono,' +
+  'highpass=f=300,lowpass=f=3400,' +
+  'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
+  'acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80,' +
+  'asoftclip=type=tanh:threshold=0.85,' +
+  'tremolo=f=0.35:d=0.12[voice];' +
+  'anoisesrc=color=pink:amplitude=0.0035:sample_rate=44100[nz];' +
+  '[voice][nz]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,' +
+  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+
+const AGED_NO_NOISE =
+  '[0:a]aformat=channel_layouts=mono,' +
+  'highpass=f=300,lowpass=f=3400,' +
+  'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
+  'acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80,' +
+  'asoftclip=type=tanh:threshold=0.85,' +
+  'tremolo=f=0.35:d=0.12,' +
+  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+
+// 老版本 ffmpeg 缺 asoftclip / tremolo 时的退路
+const AGED_FALLBACK =
+  '[0:a]aformat=channel_layouts=mono,' +
+  'highpass=f=300,lowpass=f=3400,' +
+  'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
+  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+
+const DRY =
+  '[0:a]aformat=channel_layouts=mono,' +
+  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+
+// ---------- 参数 ----------
+const argv = process.argv.slice(2)
+if (!argv.length || argv[0] === '-h' || argv[0] === '--help') {
+  console.log(`
+年代腔音效链
+
+  node tools/radioise.js <输入音频> [选项]
+
+选项
+  --out <目录>     输出目录（默认与输入同目录）
+  --no-noise       不加底噪
+  --dry-only       只产出干声，不做出年代腔
+
+产出
+  <名字>-dry.mp3   只有响度标准化（对照组）
+  <名字>-aged.mp3  年代腔（实验组）
+`)
+  process.exit(0)
+}
+
+const input = path.resolve(argv[0])
+if (!fs.existsSync(input)) {
+  console.error('❌ 文件不存在：' + input)
+  process.exit(1)
+}
+
+let outDir = path.dirname(input)
+for (let i = 1; i < argv.length; i++) {
+  if (argv[i] === '--out' && argv[i + 1]) outDir = path.resolve(argv[++i])
+}
+const dryOnly = argv.includes('--dry-only')
+const noNoise = argv.includes('--no-noise')
+
+fs.mkdirSync(outDir, { recursive: true })
+const base = path.basename(input, path.extname(input))
+const dryOut = path.join(outDir, base + '-dry.mp3')
+const agedOut = path.join(outDir, base + '-aged.mp3')
+
+// ---------- 执行 ----------
+function run(outPath, filter) {
+  const args = [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-i', input,
+    '-filter_complex', filter,
+    '-map', '[out]',
+    '-ac', '1',
+    '-ar', '44100',
+    '-c:a', 'libmp3lame', '-b:a', '96k',
+    outPath
+  ]
+  const r = spawnSync(FFMPEG, args, { encoding: 'utf8' })
+  return { ok: r.status === 0, stderr: (r.stderr || '').trim() }
+}
+
+function probe(file) {
+  const p = findTool('ffprobe')
+  if (!p) return null
+  const r = spawnSync(p, [
+    '-v', 'error', '-show_entries', 'format=duration,size',
+    '-of', 'default=nw=1:nk=1', file
+  ], { encoding: 'utf8' })
+  if (r.status !== 0) return null
+  const [dur, size] = r.stdout.trim().split('\n')
+  return { dur: parseFloat(dur), size: parseInt(size, 10) }
+}
+
+function report(label, file) {
+  const info = probe(file)
+  if (!info) {
+    console.log(`  ${label}  ${path.basename(file)}`)
+    return
+  }
+  const kb = (info.size / 1024).toFixed(0)
+  const mm = Math.floor(info.dur / 60)
+  const ss = (info.dur % 60).toFixed(1)
+  console.log(`  ${label}  ${path.basename(file)}   ${mm}:${ss.padStart(4, '0')}  ${kb} KB`)
+}
+
+console.log('\n输入：' + input + '\n')
+
+// 干声
+let r = run(dryOut, DRY)
+if (!r.ok) {
+  console.error('❌ 干声生成失败：\n' + r.stderr)
+  process.exit(1)
+}
+report('干声  ', dryOut)
+
+if (!dryOnly) {
+  let chain = noNoise ? AGED_NO_NOISE : AGED_FULL
+  r = run(agedOut, chain)
+
+  if (!r.ok) {
+    console.warn('⚠  完整链路失败，退回简化链路（可能是 ffmpeg 版本较老）')
+    console.warn('   ' + r.stderr.split('\n')[0])
+    chain = AGED_FALLBACK
+    r = run(agedOut, chain)
+  }
+
+  if (!r.ok) {
+    console.error('❌ 年代腔生成失败：\n' + r.stderr)
+    process.exit(1)
+  }
+  report('年代腔', agedOut)
+}
+
+console.log('\n完成。两条音轨响度已对齐（-16 LUFS），可以直接 A/B 盲测。\n')

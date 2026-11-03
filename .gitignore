@@ -1,18 +1,51 @@
-# Build and Release Folders
-bin-debug/
-bin-release/
-[Oo]bj/
-[Bb]in/
+# ============================================================
+# 密钥与凭据 —— 一律不进版本库
+# ============================================================
+# 腾讯云 API 密钥的常见保存形式（导出 CSV / 手抄 txt 都算）
+SecretKey.csv
+SecretKey*.csv
+Secretkey.txt
+SecretKey*.txt
+*Secret*.csv
+*Secret*.txt
 
-# Other files and folders
-.settings/
+# 运行时配置文件
+.secrets.json
+**/.secrets.json
+*.secret
+*.pem
+*.key
+*.p12
 
-# Executables
-*.swf
-*.air
-*.ipa
-*.apk
+# ============================================================
+# 大文件与产物（音频一期 10MB，进库会把仓库撑爆）
+# ============================================================
+*.mp3
+*.wav
+*.m4a
+dist/
+**/.work/
+**/.tts-cache/
+**/.preview/
+node_modules/
 
-# Project files, i.e. `.project`, `.actionScriptProperties` and `.flexProperties`
-# should NOT be excluded as they contain compiler settings and other important
-# information for Eclipse / Flash Builder.
+# 服务运行日志：每次启动覆盖写，没有版本价值
+logs/
+**/logs/
+
+# 微信开发者工具的本机设置（含本机编译选项，不该跟着代码走）
+project.private.config.json
+
+# 预览二维码（25 分钟就过期，且带着小程序身份）
+preview-qr.png
+
+# 助手工作目录：里面有会话记录与内部笔记，不进版本库
+.workbuddy/
+
+# ============================================================
+# 系统与编辑器
+# ============================================================
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>时光机器 · M2 交付汇报（2026-10-30）</title>
+<style>
+/* 只用本机已有字体：中文衬线走宋体，西文与数字走 Georgia / Consolas。不引用任何字体文件。 */
+
+:root{
+  --bg:#f4ecdc; --bg2:#fbf6ea; --bg3:#efe4cc;
+  --ink:#2e2118; --ink2:#4a3728; --muted:#8a755c; --rule:#e2d4ba;
+  --accent:#b0392a; --accent-soft:rgba(176,57,42,.08);
+  --accent2:#a87b30; --brass:#c9a35c; --bakelite:#3c2413;
+  --serif:Georgia,"Times New Roman","Songti SC","STSong","SimSun",serif;
+  --sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:Consolas,"Courier New",ui-monospace,monospace;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--bg);
+  background-image:
+    radial-gradient(1200px 600px at 88% -10%, rgba(201,163,92,.16), transparent 62%),
+    radial-gradient(900px 520px at -12% 30%, rgba(176,57,42,.06), transparent 58%);
+  color:var(--ink);
+  font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ───────── 舞台：固定 1280×720，等比缩放 ───────── */
+#stage{
+  position:absolute; left:50%; top:50%;
+  width:1280px; height:720px;
+  transform-origin:center center;
+  transform:translate(-50%,-50%) scale(1);
+}
+.slide{
+  position:absolute; inset:0;
+  padding:74px 76px 104px;
+  opacity:0; visibility:hidden;
+  transition:opacity .42s ease, transform .42s ease;
+  transform:translateY(10px);
+  display:flex; flex-direction:column;
+}
+.slide.active{opacity:1; visibility:visible; transform:translateY(0)}
+
+/* ───────── 通用排印 ───────── */
+.eyebrow{
+  font-family:var(--mono); font-size:12.5px; letter-spacing:.22em;
+  text-transform:uppercase; color:var(--accent);
+  display:flex; align-items:center; gap:12px;
+}
+.eyebrow::before{content:""; width:26px; height:1px; background:var(--accent); opacity:.7}
+h2{
+  font-family:var(--serif); font-size:44px; font-weight:700;
+  letter-spacing:-.012em; line-height:1.24; margin-top:16px;
+}
+h2 em{font-style:italic; color:var(--accent); font-weight:400}
+.lead{font-size:17.5px; color:var(--ink2); line-height:1.9; margin-top:18px; max-width:72ch}
+.lead b{color:var(--accent); font-weight:600}
+.rule{height:1px; background:var(--rule); margin:26px 0 0}
+
+/* 页脚 */
+.foot{
+  position:absolute; left:76px; right:76px; bottom:26px;
+  display:flex; align-items:center;
+  font-family:var(--mono); font-size:11px; letter-spacing:.14em;
+  color:var(--muted); text-transform:uppercase;
+  border-top:1px solid var(--rule); padding-top:11px;
+}
+
+/* ───────── 01 封面 ───────── */
+.cover{justify-content:center}
+.cover .big{
+  font-family:var(--serif); font-weight:700; font-size:60px; line-height:1.16;
+  letter-spacing:-.015em; margin-top:22px;
+}
+.cover .big span{display:block}
+.cover .big em{font-style:italic; font-weight:400; color:var(--accent)}
+.cover .sub{
+  margin-top:24px; font-size:18px; line-height:1.9; color:var(--ink2); max-width:62ch;
+}
+.cover .sub b{color:var(--accent); font-weight:600}
+.cover .stamp{
+  margin-top:38px; display:flex; gap:34px; align-items:flex-end;
+  border-top:1px solid var(--rule); padding-top:18px;
+}
+.cover .stamp div{font-family:var(--mono); font-size:12px; letter-spacing:.1em; color:var(--muted)}
+.cover .stamp div strong{
+  display:block; font-family:var(--sans); font-size:15px; letter-spacing:0;
+  color:var(--ink); font-weight:600; margin-top:5px;
+}
+.cover .hint{
+  position:absolute; right:76px; bottom:96px; text-align:right;
+  font-family:var(--mono); font-size:11px; color:var(--muted); letter-spacing:.08em;
+}
+
+/* ───────── 02 四数字 ───────── */
+.kpis{display:grid; grid-template-columns:repeat(4,1fr); gap:20px; margin-top:44px}
+.kpi{
+  background:linear-gradient(180deg,var(--bg2),var(--bg3));
+  border:1px solid var(--rule); border-radius:3px;
+  padding:28px 22px 26px; position:relative; overflow:hidden;
+}
+.kpi::after{
+  content:""; position:absolute; left:0; top:0; width:3px; height:100%;
+  background:var(--accent); opacity:.85;
+}
+.kpi .n{
+  font-family:var(--mono); font-size:60px; line-height:1; color:var(--accent);
+  letter-spacing:-.03em;
+}
+.kpi .n small{font-size:22px; letter-spacing:0; margin-left:2px; color:var(--accent2)}
+.kpi .t{font-size:14.5px; font-weight:600; margin-top:14px; color:var(--ink)}
+.kpi .d{font-size:12.5px; color:var(--muted); margin-top:6px; line-height:1.65}
+.concl{
+  margin-top:40px; padding:20px 24px; background:var(--accent-soft);
+  border-left:3px solid var(--accent); font-size:16.5px; line-height:1.85; color:var(--ink2);
+}
+
+/* ───────── 03 完成清单 ───────── */
+.cards2{display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:34px}
+.card{
+  background:var(--bg2); border:1px solid var(--rule); border-radius:3px;
+  padding:24px 24px;
+}
+.card .tag{
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.18em;
+  color:var(--brass); text-transform:uppercase;
+}
+.card h3{font-family:var(--serif); font-size:20px; font-weight:700; margin-top:7px}
+.card p{font-size:13.5px; color:var(--ink2); line-height:1.75; margin-top:8px}
+.card p code{
+  font-family:var(--mono); font-size:12px; background:rgba(60,36,19,.06);
+  padding:1px 5px; border-radius:2px; color:var(--bakelite);
+}
+
+/* ───────── 04 编排带 ───────── */
+.ribbon{margin-top:36px}
+.ribbon .bar{display:flex; height:54px; border:1px solid var(--rule); border-radius:3px; overflow:hidden}
+.ribbon .seg{
+  position:relative; height:100%;
+  border-right:1px solid rgba(251,246,234,.85);
+  display:flex; align-items:center; justify-content:center;
+}
+.ribbon .seg:last-child{border-right:0}
+.ribbon .seg span{
+  font-family:var(--mono); font-size:10px; color:rgba(251,246,234,.92);
+  letter-spacing:.05em; white-space:nowrap;
+}
+.ribbon .seg.archive{background:var(--bakelite)}
+.ribbon .seg.live{background:var(--accent)}
+.ribbon .seg.music{background:var(--brass)}
+.legend{display:flex; gap:26px; margin-top:16px; font-size:13px; color:var(--ink2)}
+.legend i{
+  display:inline-block; width:11px; height:11px; margin-right:8px; border-radius:1px;
+  vertical-align:-1px;
+}
+.legend .la{background:var(--bakelite)}
+.legend .ll{background:var(--accent)}
+.legend .lm{background:var(--brass)}
+.three{display:grid; grid-template-columns:repeat(3,1fr); gap:20px; margin-top:52px}
+.three .k{font-family:var(--mono); font-size:34px; color:var(--accent); line-height:1}
+.three .k small{font-size:13px; color:var(--accent2); margin-left:3px}
+.three h4{font-size:14.5px; font-weight:600; margin-top:10px}
+.three p{font-size:12.8px; color:var(--muted); line-height:1.7; margin-top:6px}
+
+/* ───────── 05 时序图 ───────── */
+.gantt{margin-top:34px; position:relative}
+.gantt svg{display:block; width:100%; height:auto; overflow:visible}
+.gantt .cap{font-size:12.5px; color:var(--muted); margin-top:14px; line-height:1.7}
+
+/* ───────── 06 技术栈 ───────── */
+.stack{display:grid; grid-template-columns:1fr 1fr; gap:18px 30px; margin-top:30px}
+.item{display:flex; gap:16px; padding:17px 0; border-bottom:1px solid var(--rule)}
+.item .idx{
+  font-family:var(--mono); font-size:11px; color:var(--brass);
+  padding-top:4px; min-width:22px;
+}
+.item h4{font-size:15px; font-weight:600}
+.item p{font-size:12.8px; color:var(--muted); line-height:1.68; margin-top:4px}
+.item code{font-family:var(--mono); font-size:11.5px; color:var(--bakelite);
+  background:rgba(60,36,19,.055); padding:1px 5px; border-radius:2px}
+
+/* ───────── 07 数据表 ───────── */
+table.data{width:100%; border-collapse:collapse; margin-top:24px}
+table.data th{
+  text-align:left; font-family:var(--mono); font-size:10.5px; letter-spacing:.16em;
+  text-transform:uppercase; color:var(--muted); font-weight:400;
+  border-bottom:1px solid var(--ink); padding:0 12px 11px 0;
+}
+table.data td{
+  padding:15px 12px 15px 0; border-bottom:1px solid var(--rule);
+  font-size:14.5px; color:var(--ink2); vertical-align:top;
+}
+table.data td:first-child{font-family:var(--mono); font-size:12px; color:var(--accent); width:52px}
+table.data td.v{font-weight:600; color:var(--ink); width:230px}
+table.data td.num{font-family:var(--mono); color:var(--accent); font-size:13px}
+.strip{
+  display:flex; gap:44px; margin-top:30px; padding-top:20px;
+  border-top:1px solid var(--ink);
+}
+.strip div{font-size:12.5px; color:var(--muted)}
+.strip strong{
+  display:block; font-family:var(--mono); font-size:20px; color:var(--ink);
+  margin-top:4px; letter-spacing:-.01em;
+}
+
+/* ───────── 08 风险 ───────── */
+.risks{margin-top:26px}
+.risk{
+  display:grid; grid-template-columns:26px 1fr 300px; gap:18px;
+  padding:22px 0; border-bottom:1px solid var(--rule); align-items:start;
+}
+.risk:first-child{border-top:1px solid var(--rule)}
+.risk:last-child{border-bottom:0}
+.risk .no{font-family:var(--mono); font-size:12px; color:var(--brass); padding-top:2px}
+.risk h4{font-size:15px; font-weight:600}
+.risk .why{font-size:13px; color:var(--ink2); line-height:1.7; margin-top:5px}
+.risk .fix{font-size:12.5px; color:var(--muted); line-height:1.7}
+.risk .fix b{color:var(--accent); font-weight:600; display:block; margin-bottom:3px;
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.14em; text-transform:uppercase}
+
+/* ───────── 09 下一步 ───────── */
+.next{display:grid; grid-template-columns:repeat(3,1fr); gap:28px; margin-top:40px}
+.next .col{border-top:2px solid var(--accent); padding-top:16px}
+.next .col:nth-child(2){border-color:var(--brass)}
+.next .col:nth-child(3){border-color:var(--bakelite)}
+.next .when{
+  font-family:var(--mono); font-size:11px; letter-spacing:.18em; color:var(--muted);
+  text-transform:uppercase;
+}
+.next h4{font-family:var(--serif); font-size:19px; font-weight:700; margin-top:9px}
+.next ul{list-style:none; margin-top:12px}
+.next li{
+  font-size:13px; color:var(--ink2); line-height:1.7; padding-left:16px;
+  position:relative; margin-bottom:9px;
+}
+.next li::before{
+  content:""; position:absolute; left:0; top:9px; width:6px; height:1px; background:var(--brass);
+}
+
+/* ───────── 10 结语 ───────── */
+.end{justify-content:center}
+.end .line{
+  font-family:var(--serif); font-size:46px; line-height:1.35; font-weight:700;
+  letter-spacing:-.015em; max-width:24ch;
+}
+.end .line em{font-style:italic; font-weight:400; color:var(--accent)}
+.end .grid{display:grid; grid-template-columns:repeat(3,1fr); gap:28px; margin-top:52px}
+.end .grid div{border-top:1px solid var(--rule); padding-top:13px}
+.end .grid h5{
+  font-family:var(--mono); font-size:10.5px; letter-spacing:.16em; color:var(--brass);
+  text-transform:uppercase; font-weight:400;
+}
+.end .grid p{font-size:13.5px; color:var(--ink2); line-height:1.7; margin-top:7px}
+.end .grid code{font-family:var(--mono); font-size:12px; color:var(--bakelite)}
+
+/* ───────── HUD ───────── */
+#bar{position:fixed; left:0; top:0; height:2px; background:var(--accent); width:0;
+  transition:width .42s ease; z-index:20}
+#dots{
+  position:fixed; left:50%; bottom:22px; transform:translateX(-50%);
+  display:flex; gap:9px; z-index:20;
+}
+#dots b{
+  width:7px; height:7px; border-radius:50%; background:var(--rule);
+  cursor:pointer; transition:all .25s ease;
+}
+#dots b.on{background:var(--accent); transform:scale(1.35)}
+#count{
+  position:fixed; right:26px; bottom:18px; z-index:20;
+  font-family:var(--mono); font-size:11px; letter-spacing:.14em; color:var(--muted);
+}
+
+/* ───────── 打印 / PDF ───────── */
+@media print{
+  @page{size:1280px 720px; margin:0}
+  html,body{overflow:visible; height:auto; background:#fff}
+  #stage{position:static; transform:none!important; width:1280px; height:auto}
+  .slide{position:static; opacity:1!important; visibility:visible!important;
+    transform:none!important; page-break-after:always; height:720px}
+  #dots,#count,#bar,.cover .hint{display:none}
+}
+</style>
+</head>
+<body>
+
+<div id="bar"></div>
+
+<div id="stage">
+
+  <!-- ════════ 01 封面 ════════ -->
+  <section class="slide cover active">
+    <div class="eyebrow">时光机器 · M2 实时语音链路</div>
+    <h1 class="big">
+      <span>让生成<em>藏在</em>播放背后</span>
+    </h1>
+    <p class="sub">
+      20 分钟整期节目，16 段内容，其中 <b>8 段是现场合成的</b>。<br>
+      换段间隙 <b>112 毫秒</b>——低于人耳能察觉的门限（200 毫秒），听起来就是一档连续的广播。
+    </p>
+    <div class="stamp">
+      <div>日期<strong>2026 年 10 月 30 日</strong></div>
+      <div>形态<strong>iPhone 真机 · 全程锁屏</strong></div>
+      <div>验收<strong>六项全部达标</strong></div>
+    </div>
+    <div class="hint">← → 翻页　·　共 10 屏</div>
+  </section>
+
+  <!-- ════════ 02 四个数字 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">结论先行</div>
+    <h2>四个数字，就是这次的全部成果</h2>
+    <div class="kpis">
+      <div class="kpi">
+        <div class="n">21<small>:</small>59</div>
+        <div class="t">整期时长</div>
+        <div class="d">要求 ≥ 20 分钟<br>实测余量 1 分 59 秒</div>
+      </div>
+      <div class="kpi">
+        <div class="n">112<small>ms</small></div>
+        <div class="t">换段间隙</div>
+        <div class="d">15 次换段平均<br>人耳门限 200ms</div>
+      </div>
+      <div class="kpi">
+        <div class="n">0</div>
+        <div class="t">兜底 / 跳过</div>
+        <div class="d">16 段全部按计划播出<br>没有一段降级</div>
+      </div>
+      <div class="kpi">
+        <div class="n">2.3<small>s</small></div>
+        <div class="t">单段合成耗时</div>
+        <div class="d">最慢的一段（232 字）<br>缓冲窗口 84–210 秒</div>
+      </div>
+    </div>
+    <div class="concl">
+      整条链路在真机上跑满过两轮，全程锁屏、无人干预。这一周做的不是"能出声音"的原型，
+      而是<strong>可重复跑满 20 分钟、任何一段失败都不静默</strong>的完整通路。
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 03 完成了什么 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">完成的任务</div>
+    <h2>这一周，把零件接成了一条通路</h2>
+    <div class="cards2">
+      <div class="card">
+        <div class="tag">01 · 调度</div>
+        <h3>服务端段落调度器</h3>
+        <p>为每一段维护状态机：待生成 → 文本就绪 → 合成中 → 就绪 / 失败。客户端只连一个端口
+          <code>7797</code>，存档、音乐、现场合成三类音频都由它统一发出。</p>
+      </div>
+      <div class="card">
+        <div class="tag">02 · 链路</div>
+        <h3>实时合成真正接通</h3>
+        <p>文本 → 腾讯云合成 → 落盘 → 手机预取 → 连播。第一次在真机上量到<b>真实的合成耗时</b>
+          （993 / 2291 / 2303 毫秒），而不是读缓存。</p>
+      </div>
+      <div class="card">
+        <div class="tag">03 · 编排</div>
+        <h3>20 分钟混合时间线</h3>
+        <p>16 段：预生成大事件 11:56 + 现场生成 7:23 + 年代音乐 2:33 = <b>21:59</b>。
+          大事件与音乐同时充当生成缓冲。</p>
+      </div>
+      <div class="card">
+        <div class="tag">04 · 韧性</div>
+        <h3>失败永远不静默</h3>
+        <p>合成失败自动重试 → 仍失败则改播预置兜底段 → 再不行才跳过。实测关掉 TTS 服务，
+          <b>16 段全部仍有声音</b>，只有 8 段内容降级。</p>
+      </div>
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 04 编排 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">设计 · 核心思路</div>
+    <h2>把生成藏在播放<em>后面</em></h2>
+    <p class="lead">
+      不让用户等，唯一的办法是<b>提前做</b>。所以编排上刻意让每一段现场生成的内容，
+      前面都排着一段足够长的预生成素材——大事件或年代音乐。
+    </p>
+    <div class="ribbon">
+      <div class="bar" id="ribbon"></div>
+      <div class="legend">
+        <span><i class="la"></i>预生成大事件 / 开场</span>
+        <span><i class="ll"></i>现场合成</span>
+        <span><i class="lm"></i>年代音乐</span>
+      </div>
+    </div>
+    <div class="three">
+      <div>
+        <div class="k">84–210<small>s</small></div>
+        <h4>缓冲窗口</h4>
+        <p>每段实时内容前面，都有 84–211 秒的大事件或 38 秒音乐顶着。</p>
+      </div>
+      <div>
+        <div class="k">≈5<small>%</small></div>
+        <h4>合成占空比</h4>
+        <p>合成一段只要 1–2.3 秒，占掉缓冲窗口的百分之五。</p>
+      </div>
+      <div>
+        <div class="k">36–90<small>×</small></div>
+        <h4>余量倍数</h4>
+        <p>最紧的一次（84.5 秒窗口 / 2.3 秒合成）也有 36 倍余量。</p>
+      </div>
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 05 时序 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">设计 · 时序</div>
+    <h2>为什么不会断：生成线一直跑在播放线<em>前面</em></h2>
+    <div class="gantt">
+      <svg id="gantt" viewBox="0 0 1128 340" preserveAspectRatio="xMinYMin meet"></svg>
+      <p class="cap">
+        上排深色为播放进度；下排红点为该段<b>已经就绪</b>的时刻。
+        实测平均提前 <b>169 秒</b>、最长 <b>279 秒</b>——播着大事件的三分半里，后面两段音频已经落在手机本地。
+      </p>
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 06 技术栈 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">技术选型</div>
+    <h2>用了什么，以及为什么是它</h2>
+    <div class="stack">
+      <div class="item">
+        <div class="idx">01</div>
+        <div>
+          <h4>微信小程序 · 后台音频</h4>
+          <p><code>BaaS audio</code> 模式 + <code>requiredBackgroundModes: audio</code>。
+            熄屏后音频继续、切段回调照常触发，这是 20 分钟演示的前提。</p>
+        </div>
+      </div>
+      <div class="item">
+        <div class="idx">02</div>
+        <div>
+          <h4>Node.js 段落调度器</h4>
+          <p>内存状态机 + <code>HTTP Range</code>（206 / 416）。iOS 用 2 字节探测文件，
+            不支持 Range 就会静默失败，这条专门修过。</p>
+        </div>
+      </div>
+      <div class="item">
+        <div class="idx">03</div>
+        <div>
+          <h4>腾讯云语音合成</h4>
+          <p>VoiceType 101013、广州节点。常驻进程池省掉每次 890ms 冷启动；
+            不再依赖跨境链路，耗时稳定在 1–2.3 秒。</p>
+        </div>
+      </div>
+      <div class="item">
+        <div class="idx">04</div>
+        <div>
+          <h4>预取 + 本地文件播放</h4>
+          <p><code>downloadFile</code> 提前把下一段落到手机本地，播放只认本地路径——
+            换段不碰网络，间隙才能压到 100ms 级。</p>
+        </div>
+      </div>
+      <div class="item">
+        <div class="idx">05</div>
+        <div>
+          <h4>稿库「发牌式」取稿</h4>
+          <p>16 篇生活场景文本，一副牌发完再洗新的。连续两轮不重复，
+            现场"换一批内容"是真的换了。</p>
+        </div>
+      </div>
+      <div class="item">
+        <div class="idx">06</div>
+        <div>
+          <h4>ffmpeg 切片与淡化</h4>
+          <p>按静音点定位段落边界，切点加 0.25 秒淡入淡出——
+            听感上像广播换台，不会切在半句话上。</p>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 07 数据 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">实测数据</div>
+    <h2>六项验收，全部真机</h2>
+    <table class="data">
+      <tr>
+        <th></th><th>验收项</th><th>判定方式</th><th>实测</th>
+      </tr>
+      <tr>
+        <td>V1</td>
+        <td class="v">完整链路</td>
+        <td>不需人工介入跑完全程</td>
+        <td class="num">16 / 16 段自动连播</td>
+      </tr>
+      <tr>
+        <td>V2</td>
+        <td class="v">全程不用等</td>
+        <td>可感知停顿（&gt;200ms）≤1 次</td>
+        <td class="num">15 次换段 · 均 112ms · 最大 140ms</td>
+      </tr>
+      <tr>
+        <td>V3</td>
+        <td class="v">失败不静默</td>
+        <td>关掉 TTS 仍能播</td>
+        <td class="num">16 / 16 段有声 · 8 段降级兜底</td>
+      </tr>
+      <tr>
+        <td>V4</td>
+        <td class="v">总时长 ≥20 分钟</td>
+        <td>程序累计各段时长</td>
+        <td class="num">21:59</td>
+      </tr>
+      <tr>
+        <td>V5</td>
+        <td class="v">熄屏整期</td>
+        <td>全程锁屏不断链</td>
+        <td class="num">锁屏 22 分钟 · 墙钟 22:14</td>
+      </tr>
+      <tr>
+        <td>V6</td>
+        <td class="v">真合成路径</td>
+        <td>清空缓存后应出现四位数耗时</td>
+        <td class="num">993ms / 2291ms / 2303ms</td>
+      </tr>
+    </table>
+    <div class="strip">
+      <div>实测语速<strong>4.69 字 / 秒</strong></div>
+      <div>预取提前量<strong>平均 169 秒 · 最长 279 秒</strong></div>
+      <div>墙钟 vs 音频<strong>22:14 / 21:59（多 15 秒）</strong></div>
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 08 风险与遗留 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">还没解决的</div>
+    <h2>四件事，都记在册子上</h2>
+    <div class="risks">
+      <div class="risk">
+        <div class="no">01</div>
+        <div>
+          <h4>大事件素材仍是占位切段</h4>
+          <div class="why">现在的大事件音频是从整期样音里切出来的，内容不是真实新闻。这是<b>内容问题，不是技术问题</b>——链路本身对素材内容无感知。</div>
+        </div>
+        <div class="fix"><b>怎么解</b>等 M3 的真素材到位，替换时间线里的 url 即可，一行代码都不用改。</div>
+      </div>
+      <div class="risk">
+        <div class="no">02</div>
+        <div>
+          <h4>真 LLM 还没接入</h4>
+          <div class="why">按老师意见，演示使用预先准备的文本，所以文稿走本地稿库。合成与链路的其余部分全部为真。</div>
+        </div>
+        <div class="fix"><b>怎么解</b>模型层已做成可插拔，填一个 key 即切到真模型，页面无需改动。</div>
+      </div>
+      <div class="risk">
+        <div class="no">03</div>
+        <div>
+          <h4>TTS 全挂时时长会掉到 14:29</h4>
+          <div class="why">兜底段只有 16 秒，替不了 54 秒的实时段。声音不会断，但总时长不满足 20 分钟。</div>
+        </div>
+        <div class="fix"><b>怎么解</b>已评估：这是极端情况，不为此增加复杂度；现场保证 TTS 服务可用即可。</div>
+      </div>
+      <div class="risk">
+        <div class="no">04</div>
+        <div>
+          <h4>临时文件可能被系统回收</h4>
+          <div class="why">目前用小程序临时文件承载音频，理论上可能被系统清理。四轮实测未遇到。</div>
+        </div>
+        <div class="fix"><b>怎么解</b>上线前改为持久目录（<code>saveFile</code>），并加入失败重下。</div>
+      </div>
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 09 下一步 ════════ -->
+  <section class="slide">
+    <div class="eyebrow">接下来</div>
+    <h2>从"能演示"到"能上线"，还差三段</h2>
+    <div class="next">
+      <div class="col">
+        <div class="when">本周</div>
+        <h4>换素材，端到端复测</h4>
+        <ul>
+          <li>M3 大事件真素材替换，重排时间线</li>
+          <li>整期 20 分钟复跑，确认内容连贯</li>
+          <li>安卓 / 鸿蒙各补一台，验证多机型</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="when">下周</div>
+        <h4>加固与可观测</h4>
+        <ul>
+          <li>临时文件改持久目录，加失败重下</li>
+          <li>兜底率、合成耗时打点上报</li>
+          <li>真 LLM 接入验证（provider 切换）</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="when">上线前</div>
+        <h4>真实环境覆盖</h4>
+        <ul>
+          <li>断网 / 弱网 / 低电量场景回归</li>
+          <li>长时播放内存与文件占用</li>
+          <li>兜底率告警阈值与处理预案</li>
+        </ul>
+      </div>
+    </div>
+    <div class="concl" style="margin-top:38px">
+      技术侧没有"未验证的路径"了。剩下的不确定性，全部来自<b>素材</b>和<b>真实网络环境</b>——
+      这两样都不是代码能解决的。
+    </div>
+    <div class="foot"><span>时光机器 · M2</span></div>
+  </section>
+
+  <!-- ════════ 10 结语 ════════ -->
+  <section class="slide end">
+    <div class="eyebrow">小结</div>
+    <p class="line">数据已经够了，<br>剩下的是<em>把素材换成真的</em>。</p>
+    <div class="grid">
+      <div>
+        <h5>现场可复现</h5>
+        <p>一条命令起服务，手机扫码即听：<br><code>node tools\gen_scheduler.js 7797</code></p>
+      </div>
+      <div>
+        <h5>要听"现场合成"</h5>
+        <p>演示前清一次缓存并重启调度器，<br>日志里就会出现四位数合成耗时。</p>
+      </div>
+      <div>
+        <h5>完整记录</h5>
+        <p>六项验收、12 条硬事实与决策留痕，<br>都在 <code>PROGRESS.md</code> / <code>DECISIONS.md</code>。</p>
+      </div>
+    </div>
+    <div class="foot"><span>时光机器 · M2 · 2026-10-30</span></div>
+  </section>
+
+</div>
+
+<div id="dots"></div>
+<div id="count">01 / 10</div>
+
+<script>
+/* ───────── 时间线数据（与 episodes/timeline-1962-20min.json 一致） ───────── */
+const TL = [
+  { t:'archive', n:'开场与报时', d:84.5 },
+  { t:'live',    n:'小事件一',   d:55 },
+  { t:'music',   n:'年代音乐一', d:38 },
+  { t:'live',    n:'小事件二',   d:55 },
+  { t:'archive', n:'大事件一',   d:210 },
+  { t:'live',    n:'小事件三',   d:55 },
+  { t:'music',   n:'年代音乐二', d:38 },
+  { t:'live',    n:'小事件四',   d:55 },
+  { t:'archive', n:'大事件二',   d:210 },
+  { t:'live',    n:'小事件五',   d:55 },
+  { t:'music',   n:'年代音乐三', d:38 },
+  { t:'live',    n:'小事件六',   d:55 },
+  { t:'archive', n:'大事件三',   d:211 },
+  { t:'live',    n:'小事件七',   d:55 },
+  { t:'live',    n:'小事件八',   d:55 },
+  { t:'music',   n:'年代音乐四', d:39 }
+];
+const TOTAL = TL.reduce((a, x) => a + x.d, 0);
+
+/* ───────── 04 屏：编排带 ───────── */
+(function ribbon(){
+  const box = document.getElementById('ribbon');
+  const short = { archive:'存档', live:'实时', music:'音乐' };
+  TL.forEach((s, i) => {
+    const el = document.createElement('div');
+    el.className = 'seg ' + s.t;
+    el.style.width = (s.d / TOTAL * 100) + '%';
+    el.title = (i + 1) + '. ' + s.n + ' · ' + Math.round(s.d) + ' 秒';
+    // 太窄的段不放字，避免糊成一团
+    if (s.d / TOTAL > 0.028) {
+      el.innerHTML = '<span>' + short[s.t] + '</span>';
+    }
+    box.appendChild(el);
+  });
+})();
+
+/* ───────── 05 屏：时序图 ───────── */
+(function gantt(){
+  const svg = document.getElementById('gantt');
+  const W = 1128, PAD = 12;
+  const x = s => PAD + s / TOTAL * (W - PAD * 2);
+  const LEAD = 169;                    // 实测平均提前量（秒）
+  const ns = 'http://www.w3.org/2000/svg';
+
+  function mk(tag, attrs, text){
+    const el = document.createElementNS(ns, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    if (text != null) el.textContent = text;
+    svg.appendChild(el);
+    return el;
+  }
+
+  const yPlay = 36, hPlay = 26;
+  const yReady = 186;
+
+  // 基线刻度（每 5 分钟）
+  for (let t = 0; t <= TOTAL; t += 300) {
+    mk('line', { x1:x(t), y1:14, x2:x(t), y2:258, stroke:'#e2d4ba', 'stroke-width':1 });
+    mk('text', { x:x(t), y1:0, y:282, 'font-family':'Consolas, monospace',
+      'font-size':10, fill:'#8a755c', 'text-anchor':'middle' },
+      Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'));
+  }
+
+  let acc = 0;
+  TL.forEach(s => {
+    const x0 = x(acc), w = x(acc + s.d) - x0;
+    const fill = s.t === 'archive' ? '#3c2413' : s.t === 'music' ? '#c9a35c' : '#b0392a';
+    mk('rect', { x:x0, y:yPlay, width:Math.max(w - 1.2, 1), height:hPlay, fill:fill, rx:1.5, opacity:.92 });
+    if (w > 34) {
+      mk('text', { x:x0 + w / 2, y:yPlay + 17, 'font-family':'PingFang SC, sans-serif',
+        'font-size':10.5, fill:'#fbf6ea', 'text-anchor':'middle' },
+        s.t === 'archive' ? '存档' : s.t === 'music' ? '音乐' : '实时');
+    }
+    acc += s.d;
+  });
+
+  // 就绪点：每段实时内容，在开始前 LEAD 秒就已备好
+  mk('text', { x:0, y:yReady - 16, 'font-family':'Consolas, monospace',
+    'font-size':10, fill:'#8a755c', 'letter-spacing':'1.5' }, '已就绪时刻');
+  mk('line', { x1:0, y1:yReady, x2:W, y2:yReady, stroke:'#e2d4ba', 'stroke-width':1,
+    'stroke-dasharray':'3 4' });
+
+  let clock = 0;
+  let first = true;
+  TL.forEach(s => {
+    if (s.t === 'live') {
+      const ready = Math.max(clock - LEAD, 0);
+      const x0 = x(ready), x1 = x(clock);
+      mk('line', { x1:x0, y1:yReady, x2:x1, y2:yReady, stroke:'#b0392a',
+        'stroke-width':1.2, opacity:.55 });
+      mk('circle', { cx:x0, cy:yReady, r:4, fill:'#b0392a' });
+      mk('circle', { cx:x0, cy:yReady, r:8, fill:'none', stroke:'#b0392a',
+        'stroke-width':1, opacity:.32 });
+      // 从就绪点拉一条细线接到该段播放位置，表示"备好了，等它播"
+      mk('line', { x1:x0, y1:yReady, x2:x1, y2:yPlay + hPlay + 6,
+        stroke:'#b0392a', 'stroke-width':.8, opacity:.22 });
+      if (first) {
+        mk('text', { x:x0 + 6, y:yReady + 22, 'font-family':'Consolas, monospace',
+          'font-size':10.5, fill:'#b0392a' }, '提前 ' + LEAD + ' 秒就绪');
+        first = false;
+      }
+    }
+    clock += s.d;
+  });
+
+  mk('text', { x:0, y:yPlay - 8, 'font-family':'Consolas, monospace',
+    'font-size':10, fill:'#8a755c', 'letter-spacing':'1.5' }, '播放进度  （总长 21:59）');
+})();
+
+/* ───────── 翻页 ───────── */
+const slides = Array.from(document.querySelectorAll('.slide'));
+const dots = document.getElementById('dots');
+const count = document.getElementById('count');
+const bar = document.getElementById('bar');
+let cur = 0;
+
+slides.forEach((_, i) => {
+  const b = document.createElement('b');
+  b.onclick = () => go(i);
+  dots.appendChild(b);
+});
+
+function go(i){
+  cur = Math.max(0, Math.min(slides.length - 1, i));
+  slides.forEach((s, k) => s.classList.toggle('active', k === cur));
+  Array.from(dots.children).forEach((d, k) => d.classList.toggle('on', k === cur));
+  count.textContent = String(cur + 1).padStart(2, '0') + ' / ' + slides.length;
+  bar.style.width = ((cur + 1) / slides.length * 100) + '%';
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(cur + 1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(cur - 1); }
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(slides.length - 1);
+});
+
+let wheelLock = 0;
+window.addEventListener('wheel', e => {
+  const now = Date.now();
+  if (now - wheelLock < 520) return;
+  if (Math.abs(e.deltaY) < 18) return;
+  wheelLock = now;
+  go(cur + (e.deltaY > 0 ? 1 : -1));
+}, { passive: true });
+
+let tx = 0;
+window.addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
+window.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - tx;
+  if (Math.abs(dx) > 46) go(cur + (dx < 0 ? 1 : -1));
+}, { passive: true });
+
+/* ───────── 等比缩放 ───────── */
+function fit(){
+  const st = document.getElementById('stage');
+  const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+  st.style.transform = 'translate(-50%,-50%) scale(' + s + ')';
+}
+window.addEventListener('resize', fit);
+fit();
+
+/* 用 #3 这样的锚点可以直接打开第 3 屏（排练时好定位，也方便截图核对） */
+const startAt = parseInt((location.hash || '').replace('#', ''), 10);
+go(isNaN(startAt) ? 0 : startAt - 1);
+</script>
+</body>
+</html>
