@@ -1,0 +1,28 @@
+# 密钥与本地产物，一律不进版本库
+.secrets.json
+tools/.secrets.json
+*.secret
+*.pem
+*.key
+
+# 从腾讯云控制台导出的密钥文件（这两种是实际踩到过的）
+SecretKey.csv
+SecretKey*.csv
+Secretkey.txt
+SecretKey*.txt
+*Secret*.csv
+*Secret*.txt
+
+# 服务运行日志（tools/start_demo.js 每次启动覆盖写）
+logs/
+
+# TTS 缓存与其它本地缓存
+tools/.tts-cache/
+**/.work/
+
+# 预览用的临时渲染
+tools/.preview/
+
+# 系统垃圾
+Thumbs.db
+.DS_Store

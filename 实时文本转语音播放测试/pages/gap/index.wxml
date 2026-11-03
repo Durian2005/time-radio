@@ -1,0 +1,93 @@
+<view class="wrap">
+
+  <view class="hd">
+    <view class="kicker">M2 · 段间间隙</view>
+    <view class="h1">两段之间，断多久</view>
+    <view class="sub">小事件由 AI 后台生成、一段一个 mp3。上一段播完到下一段出声的这段空白，决定架构走「独立段 + 预取队列」还是「服务端预拼接」。这一页只量这一个数，毫秒级。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">媒体服务地址</view>
+    <input class="inp" value="{{host}}" bindinput="onHost" placeholder="http://10.20.0.1:7799" confirm-type="done" />
+    <view class="hint">共 {{3}} 段 × 40 秒，走 samples/gap/。真机填电脑内网 IP。</view>
+    <view class="hint bad" wx:if="{{hostWarn}}">{{hostWarn}}</view>
+
+    <view class="row">
+      <view class="btn primary" bindtap="onStart">开始连播 3 段</view>
+      <view class="btn" bindtap="onStop">停</view>
+    </view>
+    <view class="state info">{{stage}}</view>
+
+    <view class="row">
+      <view class="btn ghost wide" bindtap="onLocalTest">测 BAM 能否播本地文件</view>
+    </view>
+    <view class="state info" wx:if="{{localState}}" style="white-space:pre-wrap">{{localState}}</view>
+    <view class="hint">这个实验决定预取怎么实现：能播本地 → 先下载再播本地；不能 → 只能靠缓存或服务端拼接。</view>
+  </view>
+
+  <view class="card" wx:if="{{rows.length}}">
+    <view class="lab">分段明细（单位毫秒）</view>
+    <view class="thead">
+      <text class="c1">段</text>
+      <text class="c2">挂src→出声</text>
+      <text class="c3">其中网络</text>
+      <text class="c4">其中起播</text>
+      <text class="c5">段间间隙</text>
+    </view>
+    <view wx:for="{{rows}}" wx:key="name" class="trow {{item.gapMs !== null && item.gapMs > 1000 ? 'bad' : ''}}">
+      <text class="c1">{{item.name}}</text>
+      <text class="c2">{{item.srcMs}}</text>
+      <text class="c3">{{item.netMs}}</text>
+      <text class="c4">{{item.bootMs}}</text>
+      <text class="c5">{{item.gapMs === null ? '—' : item.gapMs}}</text>
+    </view>
+    <view class="hint">第一段没有「段间间隙」——它前面没东西接。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">结论</view>
+    <view class="stats">
+      <view class="stat">
+        <view class="n small">{{avgGap}}</view>
+        <view class="t">平均间隙</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{maxGap}}</view>
+        <view class="t">最大间隙</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{firstBoot}}</view>
+        <view class="t">首段起播</view>
+      </view>
+    </view>
+
+    <view class="state {{verdictKind}}" wx:if="{{verdict}}">{{verdict}}</view>
+
+    <view class="judge">
+      <view class="jrow"><text class="tag green">🟢</text>平均 ≤ 300ms：独立段方案成立，直接做预取队列</view>
+      <view class="jrow"><text class="tag yellow">🟡</text>300ms–1s：勉强可听，相邻两段要预拼接</view>
+      <view class="jrow"><text class="tag red">🔴</text>&gt; 1s：必须服务端拼成连续流</view>
+      <view class="jrow"><text class="tag green">注</text>间隙 ≈ 网络 + 起播。网络大 = 要预热；起播大 = 平台限制，优化空间小</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="lab between">
+      <text>事件日志（{{logs.length}}）</text>
+      <text class="copy" bindtap="onCopy">复制结果</text>
+    </view>
+    <scroll-view scroll-y class="logbox">
+      <view wx:for="{{logs}}" wx:key="i" class="logitem {{item.e}}">
+        <text class="lt">{{item.t}}</text>
+        <text class="le">{{item.e}}</text>
+        <text class="lv">{{item.v}}</text>
+      </view>
+      <view wx:if="{{logs.length === 0}}" class="empty">还没有事件</view>
+    </scroll-view>
+  </view>
+
+  <view class="foot">这一页不改音频、不测音质，只量「换段要付多少代价」</view>
+  <navigator class="navlink" url="/pages/queue/index">去「预取队列」→</navigator>
+  <navigator class="navlink" url="/pages/play/index">去「整期播放」→</navigator>
+
+</view>

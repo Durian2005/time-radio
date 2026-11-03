@@ -1,0 +1,51 @@
+<view class="wrap">
+
+  <view class="hd">
+    <view class="kicker">M2 · 实时链路</view>
+    <view class="h1">文字进去，声音出来</view>
+    <view class="sub">点一次，记三个数：接口多久返回、TTS 合成多久、从点下去到真正出声多久。最后那个才是「实时」的真身。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">服务地址（本地开发）</view>
+    <input class="inp" value="{{host}}" bindinput="onHost" placeholder="http://localhost:7788" />
+    <view class="hint">开发者工具里用 localhost；真机要用电脑的内网 IP，且手机与电脑同一 WiFi。</view>
+
+    <view class="lab" style="margin-top:20rpx">要说的内容</view>
+    <textarea class="area" value="{{text}}" bindinput="onText" auto-height maxlength="-1"></textarea>
+
+    <view class="row">
+      <view class="btn primary {{busy ? 'dim' : ''}}" bindtap="onGo">{{busy ? '合成中…' : '合成并播放'}}</view>
+      <view class="btn" bindtap="onStop">停</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="lab">三个数</view>
+    <view class="stats">
+      <view class="stat"><view class="n small">{{netText}}</view><view class="t">接口往返</view></view>
+      <view class="stat"><view class="n small">{{synthText}}</view><view class="t">TTS 合成</view></view>
+      <view class="stat"><view class="n small">{{firstText}}</view><view class="t">到出声</view></view>
+    </view>
+    <view class="clock">{{status}}</view>
+    <view class="judge">
+      <view class="jrow"><text class="tag green">看</text>「到出声」才是用户真实等待，其余两项只是拆解它</view>
+      <view class="jrow"><text class="tag yellow">注</text>命中缓存时 TTS 合成为 0，那不是真实速度</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="lab between"><text>日志</text><text class="copy" bindtap="onCopy">复制</text></view>
+    <scroll-view scroll-y class="logbox">
+      <view wx:for="{{logs}}" wx:key="i" class="logitem {{item.e}}">
+        <text class="lt">{{item.t}}</text>
+        <text class="le">{{item.e}}</text>
+        <text class="lv">{{item.v}}</text>
+      </view>
+      <view wx:if="{{logs.length === 0}}" class="empty">还没有事件</view>
+    </scroll-view>
+  </view>
+
+  <view class="foot">这一页只验「实时」这一条通路，预生成走 tools/ 里的脚本</view>
+
+</view>

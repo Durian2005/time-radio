@@ -1,0 +1,122 @@
+<view class="wrap">
+
+  <view class="hd">
+    <view class="kicker">M2 · 整期播放</view>
+    <view class="h1">断一次，自己接上</view>
+    <view class="sub">预生成通路：整期成品直接播，不等合成。这一页真正要验的不是「能播」，是「蓝牙断了、网络抖了、切后台了之后，它自己能不能接回来」。</view>
+  </view>
+
+  <!-- 服务地址 -->
+  <view class="card">
+    <view class="lab">媒体服务地址</view>
+    <input class="inp" value="{{host}}" bindinput="onHost" placeholder="http://localhost:7799" confirm-type="done" />
+    <view class="row">
+      <view class="btn primary {{listState === 'loading' ? 'dim' : ''}}" bindtap="onLoadList">{{listState === 'loading' ? '拉取中…' : '拉取节目清单'}}</view>
+    </view>
+    <view class="hint {{listState === 'fail' ? 'bad' : ''}}">{{listMsg}}</view>
+    <view class="hint">开发者工具用 localhost；真机要改成电脑内网 IP（服务启动时会打印），且手机与电脑同一 WiFi。</view>
+    <view class="hint bad" wx:if="{{hostWarn}}">{{hostWarn}}</view>
+  </view>
+
+  <!-- 节目单 -->
+  <view class="card" wx:if="{{episodes.length}}">
+    <view class="lab">节目单（{{episodes.length}} 个成品）</view>
+    <view
+      wx:for="{{episodes}}"
+      wx:key="id"
+      class="epi {{index === idx ? 'on' : ''}}"
+      bindtap="onPick"
+      data-i="{{index}}">
+      <view class="ey">{{item.year}}</view>
+      <view class="em">
+        <view class="et">{{item.variant === 'aged' ? '年代腔' : '干声'}}</view>
+        <view class="es">{{item.durationText}} · {{item.sizeText}}{{item.chars ? ' · ' + item.chars + ' 字' : ''}}</view>
+      </view>
+      <view class="emark" wx:if="{{index === idx}}">●</view>
+    </view>
+  </view>
+
+  <!-- 播放器 -->
+  <view class="card">
+    <view class="now">{{curTitle}}</view>
+    <view class="nowmeta">{{curMeta || '先拉清单，再点一期'}}</view>
+
+    <slider
+      class="sl"
+      min="0"
+      max="{{durSec > 0 ? durSec : 1}}"
+      step="1"
+      value="{{curSec}}"
+      block-size="18"
+      activeColor="#c0563f"
+      backgroundColor="#3a332d"
+      bindchanging="onSeeking"
+      bindchange="onSeekEnd"
+      disabled="{{episodes.length === 0}}" />
+
+    <view class="times">
+      <text class="mono">{{curText}}</text>
+      <text class="mono">{{durText}}</text>
+    </view>
+
+    <view class="row">
+      <view class="btn primary big" bindtap="onToggle">{{state === 'playing' ? '暂停' : (state === 'paused' || state === 'recovering' ? '继续' : '播放')}}</view>
+      <view class="btn" bindtap="onStop">停止</view>
+      <view class="btn" bindtap="onRestart">从头</view>
+    </view>
+
+    <view class="state {{stateKind}}">{{stateText}}</view>
+
+    <view class="row" wx:if="{{resumeText}}">
+      <view class="btn ghost wide" bindtap="onResumeLast">{{resumeText}}，接着听</view>
+    </view>
+  </view>
+
+  <!-- 断连证据 -->
+  <view class="card">
+    <view class="lab">断连证据（真机测的时候看这三个数）</view>
+
+    <view class="stats">
+      <view class="stat">
+        <view class="n">{{recoverCount}}</view>
+        <view class="t">自动恢复</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{breakText}}</view>
+        <view class="t">最近断点</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{lastTickText}}</view>
+        <view class="t">最后心跳</view>
+      </view>
+    </view>
+
+    <view class="clock">本次已播 <text class="mono">{{playedText}}</text> · 当前位置 <text class="mono">{{curText}}</text></view>
+
+    <view class="judge">
+      <view class="jrow"><text class="tag green">绿</text>断掉后十几秒内自己接回：自动恢复 +1，断点位置对得上</view>
+      <view class="jrow"><text class="tag yellow">黄</text>接回来了但要试 3 次以上 —— 退避参数该调</view>
+      <view class="jrow"><text class="tag red">红</text>试满 5 次仍失败、状态转红 —— 这台机型保活有问题，记型号</view>
+    </view>
+  </view>
+
+  <!-- 日志 -->
+  <view class="card">
+    <view class="lab between">
+      <text>事件日志（{{logs.length}}）</text>
+      <text class="copy" bindtap="onCopy">复制</text>
+    </view>
+    <scroll-view scroll-y class="logbox">
+      <view wx:for="{{logs}}" wx:key="i" class="logitem {{item.e}}">
+        <text class="lt">{{item.t}}</text>
+        <text class="le">{{item.e}}</text>
+        <text class="lv">{{item.v}}</text>
+      </view>
+      <view wx:if="{{logs.length === 0}}" class="empty">还没有事件</view>
+    </scroll-view>
+  </view>
+
+  <view class="foot">一期 10 MB，不可能进包（主包上限 2 MB）—— 所以走 media_server 的 http 地址</view>
+  <navigator class="navlink" url="/pages/probe/index">回「熄屏探针」→</navigator>
+
+</view>

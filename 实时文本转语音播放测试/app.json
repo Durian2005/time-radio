@@ -1,0 +1,23 @@
+{
+  "pages": [
+    "pages/radio/index",
+    "pages/live/index",
+    "pages/probe/index",
+    "pages/play/index",
+    "pages/gap/index",
+    "pages/queue/index",
+    "pages/rt/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "时光电台",
+    "navigationBarBackgroundColor": "#151312",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#160e06",
+    "backgroundTextStyle": "dark"
+  },
+  "requiredBackgroundModes": [
+    "audio"
+  ],
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

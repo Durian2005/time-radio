@@ -1,0 +1,747 @@
+// 时光电台 · 真机 UI
+// ------------------------------------------------------------------
+// 这一页是「给用户看的」，不是「给工程师看的」。
+// 链路一行没重写：仍然是 pages/live 那套已被真机验证的逻辑
+//   /plan → /seg?i=&wait= → downloadFile → BackgroundAudioManager
+// 区别只有两处：
+//   ① 状态机换成人能理解的五个：待机 / 调谐 / 搜台 / 播放中 / 播完
+//   ② 所有技术量（合成 ms、间隙、提前量、兜底）都不上屏，
+//      失败一律翻译成「信号减弱」，并且不中断声音
+//
+// 隐藏入口：长按频率窗上的铜牌 3 秒 → pages/live（原来那页调试表格）
+
+const { req, sleep, createSegmentClient } = require('../common/player.js')
+
+const STORE_HOST = 'tm_radio_host_v1'
+const STORE_RESUME = 'tm_radio_resume_v1'
+const DEPTH = 2
+const WAIT_CUR = 8000
+const WARM_DEADLINE = 25000
+
+const YEAR_MIN = 1949
+const YEAR_MAX = 1972
+const AVAIL_YEAR = '1962'      // M3 素材到位前，只有这一年录好了
+
+// 音量旋钮指针的静止角度。原来写死在 wxss 的 .knob.vol 里，
+// 现在要能被"拧一下再弹回"的反馈改掉，所以搬到 data 里由内联样式下发。
+const VOL_BASE_DEG = -118
+const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十',
+  '十一', '十二', '十三', '十四', '十五', '十六']
+
+function two(n) { return n < 10 ? '0' + n : '' + n }
+function mmss(sec) {
+  const s = Math.max(0, Math.round(sec || 0))
+  return Math.floor(s / 60) + ':' + two(s % 60)
+}
+
+Page({
+  data: {
+    sb: 44,
+    indH: 50,
+    stage: 'boot',              // boot | tuning | searching | playing | ended
+
+    host: '',
+    hostDraft: '',
+    hostWarn: '',
+    hostReady: false,
+    showPair: false,
+
+    year: '1962',
+    dateText: '10 月 16 日 · 星期二',
+    resumeText: '',
+    needlePct: 56.5,
+    dragging: false,
+    knobPx: 88,
+    volDeg: VOL_BASE_DEG,
+    total: 16,
+    totalText: '21:59',
+
+    step: 0,
+    programs: [],
+    curNo: 0,
+    nowName: '',
+    nowCur: '0:00',
+    nowDur: '0:00',
+    nowProg: 0,
+    scrollTo: '',
+    sigWeak: false,
+    paused: false,
+    askStop: false,
+
+    playedCount: 0,
+    lostCount: 0,
+    playedText: '—',
+    endSummary: [],
+
+    years: [],
+    tuneIdx: 0,
+    tuneVal: [13],
+    tuneYear: '1962',
+    tuneOk: true
+  },
+
+  onLoad() {
+    // 状态栏高度：页面用了 navigationStyle:custom，得自己留出刘海
+    let sb = 44
+    let indH = 50
+    let knobPx = 76
+    try {
+      const info = wx.getSystemInfoSync()
+      sb = info.statusBarHeight || 44
+      this.isDevtools = info.platform === 'devtools'
+      // picker-view 的 indicator-style 用 px 最稳，96rpx 换算成当前屏幕的 px
+      // 轮盘一行 88rpx、旋钮 146rpx，都换算成 px 用内联样式下发 ——
+      // rpx 在多列 flex 里曾被拉成椭圆，px 是确定的
+      const w = info.windowWidth || 375
+      indH = Math.round(88 * w / 750)
+      knobPx = Math.round(170 * w / 750)
+    } catch (e) { this.isDevtools = false }
+    this.setData({
+      sb: sb, indH: indH, knobPx: knobPx, years: this.buildYears(),
+      tuneIdx: this.yearIndex(1962), tuneVal: [this.yearIndex(1962)],
+      needlePct: this.yearPct(1962)
+    })
+
+    const saved = wx.getStorageSync(STORE_HOST)
+    if (saved) {
+      this.setData({ host: saved, hostDraft: saved })
+      this.ping(saved).then(ok => {
+        if (ok) this.loadPlanQuiet(saved)
+      })
+    } else {
+      // 开发者工具里 localhost 就是电脑自己，先垫上，省得每次手打
+      const d = this.isDevtools ? 'http://localhost:7797' : ''
+      this.setData({ hostDraft: d, showPair: !d, host: d })
+      if (d) this.ping(d).then(ok => { if (ok) this.loadPlanQuiet(d) })
+    }
+
+    this.bam = wx.getBackgroundAudioManager()
+    // 取段交给公共模块；这一页不订阅过程事件（技术细节不上屏）
+    this.segs = createSegmentClient({
+      getHost: () => this.host,
+      getTotal: () => this.total,
+      isRunning: () => this.running
+    })
+    this.bindEvents()
+    this.restoreResume()
+  },
+
+  onShow() {
+    // 从后台或被 navigateTo 出去的页面回来时：
+    // ① 播放中但被系统暂停过 → 把按钮状态对齐，别让 UI 显示「正在播」实际没声
+    // ② 已经回到待机屏却还有声音（在工程师模式那页点过播放）→ 收掉，避免「看不见的广播」
+    const b = this.bam
+    if (!b) return
+    if (this.data.stage === 'playing') {
+      const p = !!b.paused
+      if (p !== this.data.paused) this.setData({ paused: p })
+    } else if (this.data.stage === 'boot' && b.paused === false) {
+      try { b.stop() } catch (e) {}
+    }
+  },
+
+  onUnload() {
+    this.running = false
+    this.clearSteps()
+    if (this.volTimer) { clearTimeout(this.volTimer); this.volTimer = null }
+    try { this.bam.stop() } catch (e) {}
+  },
+
+  // ---------- 年份轮盘 ----------
+  buildYears() {
+    const list = []
+    for (let y = YEAR_MIN; y <= YEAR_MAX; y++) list.push({ y: y, ok: String(y) === AVAIL_YEAR })
+    return list
+  },
+  yearIndex(y) {
+    return y - YEAR_MIN
+  },
+  // 年份在刻度盘上的百分比位置
+  yearPct(y) {
+    const p = (y - YEAR_MIN) / (YEAR_MAX - YEAR_MIN) * 100
+    return Math.max(2, Math.min(98, p)).toFixed(1)
+  },
+  setYear(y) {
+    const next = String(y)
+    if (next !== this.data.year) {
+      // 换了年份，上一年的续播点就不作数了
+      this.lastIdx = 0
+      this.clearResume()
+      this.setData({ year: next, needlePct: this.yearPct(y), resumeText: '' })
+      return
+    }
+    this.setData({ year: next, needlePct: this.yearPct(y) })
+  },
+
+  // ---------- 刻度盘拖动 ----------
+  // 真实收音机是「拨指针」，不是「转旋钮」。指针能拖，年窗跟着走，
+  // 松手落在没录的年份会自动弹回 1962 —— 不给老人留一个空档。
+  measureDial() {
+    wx.createSelectorQuery().in(this).select('#dial').boundingClientRect(r => {
+      if (r && r.width) this.dialRect = r
+    }).exec()
+  },
+  onDialStart(e) {
+    if (this.running || this.data.stage !== 'boot') return
+    this.dragging = true
+    this.setData({ dragging: true })
+    if (!this.dialRect) this.measureDial()
+    this.applyDial(e)
+  },
+  onDialMove(e) {
+    if (!this.dragging) return
+    this.applyDial(e)
+  },
+  onDialEnd() {
+    if (!this.dragging) return
+    this.dragging = false
+    this.setData({ dragging: false })
+    const y = this.data.year
+    if (y !== AVAIL_YEAR) {
+      wx.showToast({ title: '这一年还没录好', icon: 'none', duration: 1200 })
+      this.setYear(AVAIL_YEAR)
+    }
+  },
+  applyDial(e) {
+    const t = e.touches && e.touches[0]
+    if (!t || !this.dialRect) return
+    const p = Math.max(0, Math.min(1, (t.clientX - this.dialRect.left) / this.dialRect.width))
+    this.setYear(Math.round(YEAR_MIN + p * (YEAR_MAX - YEAR_MIN)))
+  },
+  // ---------- 音量旋钮 ----------
+  // 这个钮调不了音量，而且不是漏写：小程序的后台播放器（BackgroundAudioManager）
+  // 没有 volume 属性，能设音量的 InnerAudioContext 又不支持锁屏/后台播放 ——
+  // 而"锁屏还在响"正是这个项目最核心的验证。所以音量只能交给手机侧键。
+  //
+  // 但一个戳了没反应的钮，老人会反复戳、以为坏了。这里给它一个"拧了一下"的
+  // 机械反馈（指针转 18° 再弹回），同时把他导到真正有效的路径上。
+  // 刻意不显示"档位"：转出来的角度如果暗示音量等级，而音量实际没变，那是更深的误导。
+  onVolume() {
+    if (this.volTimer) clearTimeout(this.volTimer)
+    this.setData({ volDeg: VOL_BASE_DEG + 18 })
+    this.volTimer = setTimeout(() => {
+      this.volTimer = null
+      this.setData({ volDeg: VOL_BASE_DEG })
+    }, 160)
+    wx.showToast({ title: '音量用手机侧面的音量键调', icon: 'none', duration: 2000 })
+  },
+
+  onTune() {
+    if (this.running) return
+    const y = parseInt(this.data.year, 10) || 1962
+    const idx = this.yearIndex(y)
+    this.setData({
+      stage: 'tuning',
+      tuneYear: String(y),
+      tuneIdx: idx,
+      tuneVal: [idx],
+      tuneOk: y === parseInt(AVAIL_YEAR, 10)
+    })
+  },
+  onWheel(e) {
+    const idx = (e.detail.value && e.detail.value[0]) || 0
+    const it = this.data.years[idx]
+    if (!it) return
+    this.setData({ tuneIdx: idx, tuneYear: String(it.y), tuneOk: !!it.ok })
+  },
+  onLockYear() {
+    if (this.data.tuneOk) {
+      this.setData({ stage: 'boot' })
+      this.setYear(parseInt(this.data.tuneYear, 10))
+      return
+    }
+    // 落在没录的年份不是死路：点一下自己回到 1962
+    wx.showToast({ title: '先听 1962 年', icon: 'none', duration: 1200 })
+    const idx = this.yearIndex(1962)
+    this.setData({ tuneIdx: idx, tuneVal: [idx], tuneYear: AVAIL_YEAR, tuneOk: true })
+  },
+  onBackBoot() {
+    if (this.running) return
+    this.setData({ stage: 'boot' })
+  },
+
+  // ---------- 续播 ----------
+  // 只存「第几段 + 哪一年」，不存播放位置：收音机是按节目走的，
+  // 精确到秒的续播对老人没意义，反而容易听到半句话。
+  resumeLabel(idx) {
+    return idx > 0 ? ('上次听到 第 ' + (idx + 1) + ' 段') : ''
+  },
+  saveResume(idx) {
+    const i = idx || 0
+    try {
+      if (i > 0) {
+        wx.setStorageSync(STORE_RESUME, { year: String(this.data.year), idx: i, at: Date.now() })
+      } else {
+        wx.removeStorageSync(STORE_RESUME)
+      }
+    } catch (e) { /* 存不了就算了，不影响播放 */ }
+  },
+  clearResume() {
+    try { wx.removeStorageSync(STORE_RESUME) } catch (e) {}
+  },
+  restoreResume() {
+    let saved = null
+    try { saved = wx.getStorageSync(STORE_RESUME) } catch (e) { saved = null }
+    if (!saved || typeof saved.idx !== 'number' || saved.idx <= 0) return
+    // 续播点必须绑年份：换一年还套用旧位置，等于跳着听
+    if (String(saved.year) !== String(this.data.year)) return
+    this.lastIdx = saved.idx
+    this.setData({ resumeText: this.resumeLabel(saved.idx) })
+  },
+
+  // ---------- 配对 ----------
+  onHostInput(e) {
+    this.setData({ hostDraft: e.detail.value, hostWarn: '' })
+  },
+  // 任何时候都能关掉配对面板。
+  // 之前写成「没配对成功就不给关」，结果点遮罩毫无反应 —— 首次打开的用户
+  // 除了填地址没有第二条路，只能退出小程序。这是这次「回不去」的一半原因。
+  onClosePair() {
+    this.setData({ showPair: false })
+  },
+  normHost(h) {
+    let v = (h || '').trim().replace(/\/+$/, '')
+    if (!v) return null
+    if (!/^https?:\/\//.test(v)) v = 'http://' + v
+    if (!/^https?:\/\/[^/:]+:\d{2,5}$/.test(v)) {
+      this.setData({ hostWarn: '地址要带端口号，形如 http://10.20.0.1:7797' })
+      return null
+    }
+    if (!this.isDevtools && /(localhost|127\.0\.0\.1)/i.test(v)) {
+      this.setData({ hostWarn: '真机上 localhost 指手机自己，要填电脑内网 IP' })
+      return null
+    }
+    return v
+  },
+
+  async ping(host) {
+    try {
+      const r = await req(host + '/health', 4000)
+      return !!(r && r.statusCode === 200)
+    } catch (e) { return false }
+  },
+
+  async onPair() {
+    const h = this.normHost(this.data.hostDraft)
+    if (!h) return
+    wx.showLoading({ title: '对频中', mask: true })
+    const ok = await this.ping(h)
+    wx.hideLoading()
+    if (!ok) {
+      this.setData({ hostWarn: '连不上这台电脑 —— 确认调度器在跑、IP 没变' })
+      return
+    }
+    wx.setStorageSync(STORE_HOST, h)
+    this.setData({ host: h, hostReady: true, showPair: false, hostWarn: '' })
+    this.loadPlanQuiet(h)
+    if (this.autoStart) { this.autoStart = false; this.startPlay() }
+  },
+
+  // 待机屏上把「期数 / 全长」填出来，让人知道这一期多长
+  async loadPlanQuiet(host) {
+    try {
+      const r = await req(host + '/plan', 6000)
+      const j = r.data
+      if (!j || !j.ok) return
+      if (j.state === 'ready' && j.total > 0) {
+        this.setData({
+          hostReady: true,
+          total: j.total,
+          totalText: mmss(j.estimateSec),
+          programs: this.buildPrograms(j.items)
+        })
+      } else {
+        this.setData({ hostReady: true })
+      }
+    } catch (e) { /* 静默：待机屏不需要报错 */ }
+  },
+
+  // ---------- 开机 ----------
+  async onPower() {
+    if (this.running) return
+    if (!this.data.host) { this.setData({ showPair: true }); return }
+
+    if (!this.data.hostReady) {
+      const ok = await this.ping(this.data.host)
+      if (!ok) {
+        this.setData({
+          showPair: true, hostDraft: this.data.host,
+          hostWarn: '连不上这台电脑 —— 确认调度器在跑、IP 没变'
+        })
+        return
+      }
+      this.setData({ hostReady: true })
+    }
+    this.startPlay()
+  },
+
+  startPlay(from) {
+    if (this.running) return
+    this.host = this.data.host
+    this.running = true
+    if (this.segs) this.segs.reset()
+    this.rows = []
+    this.playedSet = {}
+    this.fallbacks = 0
+    this.skips = 0
+    this.netFail = 0
+    this.total = 0
+    this.cur = 0
+
+    // 从第几段开始：显式传参优先（「再听一遍」传 0），否则接着上次停的位置。
+    // 待机屏写着「上次听到 第 5 段」，按下开机就必须真从第 5 段起 ——
+    // 文案承诺了行为就得兑现，否则老人会以为机器根本没记住。
+    // 这里**不清** lastIdx / resumeText：规划一旦失败，人还得能接着听
+    this.startFrom = (from != null) ? from : (this.lastIdx || 0)
+
+    this.setData({
+      stage: 'searching', step: 0, sigWeak: false, paused: false,
+      askStop: false, programs: [], curNo: 0, nowProg: 0,
+      nowCur: '0:00', nowDur: '0:00'
+    })
+    this.startSteps()
+    this.begin()
+  },
+
+  // 搜台的四个步骤：纯装饰，但要说人话
+  startSteps() {
+    this.clearSteps()
+    this.stepTimers = [
+      setTimeout(() => this.setData({ step: 1 }), 350),
+      setTimeout(() => this.setData({ step: 2 }), 900),
+      setTimeout(() => this.setData({ step: 3 }), 1700)
+    ]
+  },
+  clearSteps() {
+    (this.stepTimers || []).forEach(t => clearTimeout(t))
+    this.stepTimers = []
+  },
+
+  async begin() {
+    try {
+      const plan = await this.waitPlan(this.host)
+      if (!this.running) return
+      this.total = plan.total
+      this.planSec = plan.estimateSec || 0
+      this.setData({
+        total: plan.total,
+        totalText: mmss(this.planSec),
+        programs: this.buildPrograms(plan.items)
+      })
+      const from = Math.max(0, Math.min(this.startFrom || 0, plan.total - 1))
+      this.startFrom = 0
+      // 规划成功了才消费续播点；失败路径要把它留着
+      this.lastIdx = 0
+      this.clearResume()
+      this.setData({ resumeText: '' })
+      this.playIdx(from)
+    } catch (e) {
+      this.running = false
+      this.clearSteps()
+      this.setData({
+        stage: 'boot', showPair: true, hostDraft: this.data.host,
+        hostWarn: '对不上频率 —— ' + ((e && e.message) || e)
+      })
+    }
+  },
+
+  async waitPlan(host) {
+    const t0 = Date.now()
+    let nudged = false
+    for (;;) {
+      if (!this.running) throw new Error('已停止')
+      const r = await req(host + '/plan', 8000)
+      const j = r.data
+      if (!j || !j.ok) throw new Error('调度器没应答')
+      if (j.state === 'ready' && j.total > 0) return j
+      if (j.state === 'failed') throw new Error('节目单没排出来')
+      if (j.state === 'idle' && !nudged) {
+        nudged = true
+        await req(host + '/reset', 20000)
+      }
+      if (Date.now() - t0 > 40000) throw new Error('等太久了')
+      await sleep(400)
+    }
+  },
+
+  // ---------- 节目单 ----------
+  // 技术名（小事件三 / 年代音乐二）全部翻译成电台节目名。
+  buildPrograms(items) {
+    let m = 0
+    let l = 0
+    return (items || []).map((it, idx) => {
+      let name = ''
+      let cls = ''
+      if (it.type === 'archive') {
+        name = (it.name || '').indexOf('开场') >= 0 ? '开场与报时' : '新闻和报纸摘要'
+      } else if (it.type === 'music') {
+        name = '民乐选播 · 之' + CN[m++ % CN.length]
+        cls = 'music'
+      } else {
+        name = '街头巷尾 · 之' + CN[l++ % CN.length]
+      }
+      return {
+        i: idx,
+        name: name,
+        cls: cls,
+        mark: String(idx + 1),
+        durText: it.dur ? mmss(it.dur) : ''
+      }
+    })
+  },
+
+  markPrograms(cur) {
+    const list = this.data.programs.map(p => {
+      const o = Object.assign({}, p)
+      // 必须先剥掉旧的状态后缀再拼。否则「已完成的音乐段」第二次标记时
+      // p.cls 已经是 'music done'，不再等于 'music'，music 修饰类被吃掉，
+      // 样式降级成普通条目（真机上表现为蓝色小标题变灰）。
+      const base = (p.cls || '').replace(/\s*(done|cur)$/, '')
+      if (p.i < cur) { o.cls = base ? base + ' done' : 'done'; o.mark = '✓' }
+      else if (p.i === cur) { o.cls = base ? base + ' cur' : 'cur'; o.mark = '▸' }
+      else { o.cls = base }
+      return o
+    })
+    this.setData({
+      programs: list,
+      curNo: cur + 1,
+      scrollTo: 'q' + Math.max(0, cur - 1)
+    })
+  },
+
+  // 取一段音频交给公共模块（pages/common/player.js）。
+  // 这一页刻意不订阅任何过程事件：技术细节不上屏，失败只表现为「信号减弱」。
+  segs: null,
+
+  // ---------- 播放 ----------
+  async playIdx(i) {
+    if (!this.running) return
+    this.cur = i
+    const prog = this.data.programs[i]
+    const patch = {
+      step: 4,
+      nowName: prog ? prog.name : '第 ' + (i + 1) + ' 段',
+      nowDur: prog && prog.durText ? prog.durText : '--:--',
+      nowCur: '0:00',
+      nowProg: 0
+    }
+    // 首段还停在「搜台」屏上就别急着跳走 —— 等真的出声（onPlay）再进播放页。
+    // 否则搜台动画一闪而过，看着像闪屏。
+    if (this.data.stage !== 'searching') patch.stage = 'playing'
+    this.setData(patch)
+    this.markPrograms(i)
+
+    // 保险：万一 onPlay 没来（某些机型首帧慢），搜台屏最多待 6 秒就进播放页
+    const guard = setTimeout(() => {
+      if (this.running && this.data.stage === 'searching') {
+        this.setData({ stage: 'playing' })
+      }
+    }, 6000)
+    this.guardTimer = guard
+
+    // 后面两段先备着 —— 「用户不用等」的全部秘密就在这两行
+    for (let k = 1; k <= DEPTH; k++) {
+      if (i + k < this.total) this.segs.ensure(i + k, WARM_DEADLINE).catch(() => {})
+    }
+
+    let item = this.segs.get(i)
+    if (!item) item = await this.segs.ensure(i, WAIT_CUR)
+    if (!this.running) return
+    if (!item) { this.skip(i); return }
+
+    this.curItem = item
+    this.setData({
+      sigWeak: !!item.fallback,
+      nowDur: item.dur ? mmss(item.dur) : this.data.nowDur
+    })
+
+    const y = this.data.year
+    const d = this.data.dateText.replace(/\s/g, '').split('·')[0]
+    this.bam.title = y + '年' + d + '· 时光电台'
+    this.bam.epname = (item.fallback ? '街头巷尾' : (this.data.nowName)) + ' · 时光人民广播电台'
+    this.bam.singer = '时光人民广播电台'
+    this.bam.src = item.path
+  },
+
+  skip(i) {
+    this.skips++
+    if (this.skips >= 3) { this.finish(false); return }
+    if (i < this.total - 1) this.playIdx(i + 1)
+    else this.finish(true)
+  },
+
+  bindEvents() {
+    const b = this.bam
+    const on = (n, f) => { if (typeof b[n] === 'function') b[n](f) }
+
+    on('onPlay', () => {
+      if (!this.running) return
+      this.netFail = 0
+      this.clearSteps()
+      if (this.guardTimer) { clearTimeout(this.guardTimer); this.guardTimer = null }
+      this.setData({ stage: 'playing', step: 4, paused: false, askStop: false })
+
+      // 同一段可能被播两次：本地临时文件失效 → 重取 → 再挂 src（onError 路径），
+      // 或者用户点了「上一段」再点回来。播完汇总按 rows 累加，
+      // 重复 push 会让「一共播了」和「共 N 段」虚高 —— 验收看的就是这两个数。
+      if (this.playedSet[this.cur]) return
+      this.playedSet[this.cur] = true
+
+      const item = this.segs.get(this.cur) || {}
+      this.rows.push({
+        i: this.cur,
+        type: item.type || 'live',
+        name: this.data.nowName,
+        dur: item.dur || 0,
+        fallback: !!item.fallback
+      })
+    })
+
+    on('onEnded', () => {
+      if (!this.running) return
+      if (this.cur < this.total - 1) this.playIdx(this.cur + 1)
+      else this.finish(true)
+    })
+
+    on('onPause', () => {
+      if (!this.running) return
+      this.setData({ paused: true })
+    })
+
+    on('onTimeUpdate', (e) => {
+      if (!this.running || this.data.askStop) return
+      const now = Date.now()
+      if (this.lastTick && now - this.lastTick < 500) return
+      this.lastTick = now
+      const ct = (e && e.currentTime) || 0
+      const dur = (e && e.duration) || (this.curItem && this.curItem.dur) || 0
+      const pct = dur > 0 ? Math.min(100, Math.round(ct / dur * 100)) : 0
+      this.setData({
+        nowCur: mmss(ct),
+        nowDur: dur > 0 ? mmss(dur) : this.data.nowDur,
+        nowProg: pct
+      })
+    })
+
+    on('onError', () => {
+      if (!this.running) return
+      this.netFail = (this.netFail || 0) + 1
+      if (this.netFail <= 1) {
+        // 临时文件被系统回收过一次：丢掉重取，不惊动用户
+        this.segs.drop(this.cur)
+        this.setData({ sigWeak: true })
+        setTimeout(() => { if (this.running) this.playIdx(this.cur) }, 300)
+        return
+      }
+      this.netFail = 0
+      this.setData({ sigWeak: true })
+      this.skip(this.cur)
+    })
+  },
+
+  // ---------- 播放中的三个按钮 ----------
+  onTogglePause() {
+    this.setData({ paused: !this.data.paused }, () => {
+      try {
+        if (this.data.paused) this.bam.pause()
+        else this.bam.play()
+      } catch (e) {}
+    })
+  },
+  // 手动跳段必须先 stop() 再挂 src。
+  // 老坑：本地文件播放失败后直接覆盖 bam.src 会被系统忽略，表现为「点了没反应」。
+  jumpTo(i) {
+    if (!this.running) return
+    if (i < 0 || i >= this.total) return
+    try { this.bam.stop() } catch (e) {}
+    setTimeout(() => { if (this.running) this.playIdx(i) }, 80)
+  },
+
+  onNextSeg() {
+    if (!this.running) return
+    if (this.cur < this.total - 1) this.jumpTo(this.cur + 1)
+  },
+  onRestartSeg() {
+    if (!this.running) return
+    if (this.cur > 0) this.jumpTo(this.cur - 1)
+    else { try { this.bam.seek(0) } catch (e) {} }
+  },
+
+  onAskStop() { this.setData({ askStop: true }) },
+  onCancelStop() { this.setData({ askStop: false }) },
+  onStop() {
+    this.running = false
+    this.clearSteps()
+    if (this.guardTimer) { clearTimeout(this.guardTimer); this.guardTimer = null }
+    try { this.bam.stop() } catch (e) {}
+    // 记住停在第几段，回收音机时这一期还在（节目单不清空）
+    this.lastIdx = this.cur || 0
+    this.saveResume(this.lastIdx)
+    this.setData({
+      stage: 'boot', askStop: false, paused: false, sigWeak: false,
+      nowProg: 0, nowCur: '0:00', curNo: 0,
+      resumeText: this.lastIdx > 0 ? ('上次听到 第 ' + (this.lastIdx + 1) + ' 段') : ''
+    })
+  },
+
+  // ---------- 播完 ----------
+  finish() {
+    this.running = false
+    this.clearSteps()
+    if (this.guardTimer) { clearTimeout(this.guardTimer); this.guardTimer = null }
+    // 整期播完就不该再说「上次听到第几段」—— 那会让下次开机只播最后一段
+    this.lastIdx = 0
+    this.clearResume()
+
+    const rows = this.rows || []
+    let openSec = 0, newsSec = 0, liveSec = 0, liveN = 0, musicSec = 0, musicN = 0, fbN = 0
+    rows.forEach(r => {
+      if (r.fallback) { fbN++; return }
+      if (r.type === 'archive') {
+        if ((r.name || '').indexOf('开场') >= 0) openSec += r.dur
+        else newsSec += r.dur
+      } else if (r.type === 'music') { musicSec += r.dur; musicN++ }
+      else { liveSec += r.dur; liveN++ }
+    })
+
+    // 最后一段播完后它就不会再被 markPrograms 推到 done，这里统一收尾
+    this.setData({
+      programs: this.data.programs.map(p => {
+        const o = Object.assign({}, p)
+        const base = (p.cls || '').replace(/\s*(done|cur)$/, '')
+        o.cls = base ? base + ' done' : 'done'
+        o.mark = '✓'
+        return o
+      })
+    })
+
+    const summary = []
+    if (openSec) summary.push({ n: '开场与报时', v: mmss(openSec) })
+    if (newsSec) summary.push({ n: '新闻和报纸摘要', v: mmss(newsSec) })
+    if (liveN) summary.push({ n: '街头巷尾 · ' + liveN + ' 段', v: mmss(liveSec) })
+    if (musicN) summary.push({ n: '民乐选播 · ' + musicN + ' 段', v: mmss(musicSec) })
+    summary.push({ n: '备用节目顶替', v: fbN + ' 段' })
+
+    const playedSec = openSec + newsSec + liveSec + musicSec
+    this.setData({
+      stage: 'ended',
+      playedCount: rows.length,
+      lostCount: fbN,
+      playedText: mmss(playedSec || (this.planSec || 0)),
+      endSummary: summary
+    })
+  },
+
+  onAgain() {
+    this.clearResume()
+    this.setData({ stage: 'boot', resumeText: '' })
+    setTimeout(() => this.startPlay(0), 120)
+  },
+
+  // ---------- 隐藏入口 ----------
+  onPlateLong() {
+    if (this.running) return
+    try { this.bam.stop() } catch (e) {}
+    wx.navigateTo({ url: '/pages/live/index' })
+  }
+})

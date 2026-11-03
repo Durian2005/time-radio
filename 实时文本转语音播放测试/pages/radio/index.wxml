@@ -1,0 +1,269 @@
+<!-- 时光电台 · 真机 UI（待机 / 调谐 / 搜台 / 播放中 / 播完） -->
+<view class="root" style="padding-top:{{sb}}px">
+
+  <!-- ══════════════ 待机：收音机主屏 ══════════════ -->
+  <block wx:if="{{stage==='boot'}}">
+    <view class="cab">
+      <view class="screw tl"></view>
+      <view class="screw tr"></view>
+      <view class="screw bl"></view>
+      <view class="screw br"></view>
+
+      <!-- 铭牌：长按 3 秒进工程模式 -->
+      <view class="plate" bindlongpress="onPlateLong">
+        <text class="pt">时光人民广播电台</text>
+        <text class="ps">PEOPLE'S TIME STATION</text>
+      </view>
+
+      <view class="win">
+        <view class="win-top">
+          <text class="wt-l">FM · AM</text>
+          <text class="wt-r off">● {{hostReady ? '待机' : '未配对'}}</text>
+        </view>
+        <text class="year">{{year}}</text>
+        <text class="date">{{dateText}}</text>
+      </view>
+
+      <!-- 刻度盘：可拖动。拖到哪一年，频率窗就跟着变；松手落在没录的年份会自己回到 1962 -->
+      <view class="scale {{dragging ? 'drag' : ''}}" id="dial"
+            bindtouchstart="onDialStart" bindtouchmove="onDialMove" bindtouchend="onDialEnd" bindtouchcancel="onDialEnd">
+        <view class="tick"></view>
+        <view class="tick2"></view>
+        <text class="yr y50">1950</text>
+        <text class="yr y55">1955</text>
+        <text class="yr y60">1960</text>
+        <text class="yr y65">1965</text>
+        <text class="yr y70">1970</text>
+        <view class="needle" style="left:{{needlePct}}%"></view>
+      </view>
+
+      <view class="grille">
+        <block wx:if="{{hostReady}}">
+          <text class="g1">已备好 1 期</text>
+          <text class="g2">{{resumeText ? resumeText : '全长 ' + totalText}}</text>
+        </block>
+        <block wx:else>
+          <text class="g1">还没有对上频率</text>
+          <text class="g2">点「开机」开始配对</text>
+        </block>
+      </view>
+
+      <view class="power {{hostReady ? '' : 'dim'}}" bindtap="onPower">
+        <text class="pw-t">开 机</text>
+        <text class="pw-s">按一下就开始，不用选</text>
+      </view>
+
+      <view class="knobs">
+        <view class="knob-wrap" bindtap="onVolume">
+          <view class="knob vol" style="width:{{knobPx}}px;height:{{knobPx}}px;transform:rotate({{volDeg}}deg)"><view class="ptr"></view></view>
+          <text class="kl">音量</text>
+          <text class="ks">VOLUME</text>
+        </view>
+        <view class="knob-wrap" bindtap="onTune">
+          <view class="knob tune" style="width:{{knobPx}}px;height:{{knobPx}}px"><view class="ptr"></view></view>
+          <text class="kl">调谐</text>
+          <text class="ks">YEAR</text>
+        </view>
+      </view>
+
+      <view class="foot"><view class="lamp"></view><text class="fl">POWER</text></view>
+    </view>
+  </block>
+
+  <!-- ══════════════ 调谐：年份轮盘 ══════════════ -->
+  <block wx:if="{{stage==='tuning'}}">
+    <view class="tuner">
+      <view class="tune-hd">
+        <view class="tune-back" bindtap="onBackBoot"><text class="nb-ico">‹</text></view>
+        <text class="tune-title">调 谐</text>
+        <view class="tune-back ghost"></view>
+      </view>
+
+      <view class="tune-card">
+        <view class="tc-top">
+          <text class="tc-year">{{tuneYear}}</text>
+          <text class="tc-sub">{{tuneOk ? '10 月 16 日 · 有信号' : '10 月 16 日 · 没信号'}}</text>
+        </view>
+
+        <view class="dial">
+          <view class="band"></view>
+          <text class="notch l"></text>
+          <text class="notch r"></text>
+          <picker-view class="wheel" indicator-style="height:{{indH}}px"
+                       mask-style="background-image:none" value="{{tuneVal}}" bindchange="onWheel">
+            <picker-view-column>
+              <view class="witem {{item.y==tuneYear ? 'on' : ''}} {{item.ok ? '' : 'na'}}" wx:for="{{years}}" wx:key="y">{{item.y}}</view>
+            </picker-view-column>
+          </picker-view>
+        </view>
+
+        <view class="tc-note {{tuneOk ? 'ok' : 'no'}}">
+          {{tuneOk ? '这一格录好了，按下面就能听' : '这一格还没录，点下面回到 1962 年'}}
+        </view>
+      </view>
+
+      <view class="tune-foot">
+        <view class="lock {{tuneOk ? '' : 'off'}}" bindtap="onLockYear">
+          <text class="lk-t">{{tuneOk ? '听 ' + tuneYear + ' 年' : '回 到 1962 年'}}</text>
+          <text class="lk-s">{{tuneOk ? '这一期全长 ' + totalText : '目前只有这一年录好了'}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <!-- ══════════════ 搜台：调频中 ══════════════ -->
+  <block wx:if="{{stage==='searching'}}">
+    <view class="search">
+      <view class="noise"></view>
+      <view class="sc-body">
+        <text class="sc-freq">{{year}}.0</text>
+        <text class="sc-sig">SEARCHING SIGNAL</text>
+        <view class="spin"></view>
+        <text class="sc-title">正在对准 {{year}} 年的频率…</text>
+      </view>
+
+      <view class="steps">
+        <view class="st {{step>=0 ? 'done' : ''}}">
+          <view class="ic">{{step>0 ? '✓' : ''}}</view>
+          <text>校准频率与日期</text>
+        </view>
+        <view class="st {{step>=1 ? 'done' : ''}} {{step===2 ? 'run' : ''}}">
+          <view class="ic {{step===2 ? 'spin-i' : ''}}">{{step>1 ? '✓' : ''}}</view>
+          <text>拿到这一期的节目单</text>
+        </view>
+        <view class="st {{step>=3 ? 'done' : ''}} {{step===3 ? 'run' : ''}}">
+          <view class="ic {{step===3 ? 'spin-i' : ''}}">{{step>3 ? '✓' : ''}}</view>
+          <text>播音员正在准备</text>
+        </view>
+        <view class="st {{step>=4 ? 'done' : ''}}">
+          <view class="ic">4</view>
+          <text>马上开始</text>
+        </view>
+      </view>
+
+      <view class="sc-bar"><view class="sc-bar-i"></view></view>
+      <view class="sc-note">
+        <text class="ln">现在听到的沙沙声是换台声，不是出故障</text>
+        <text class="ln">正常一两秒就有人声</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- ══════════════ 播放中 ══════════════ -->
+  <block wx:if="{{stage==='playing'}}">
+    <view class="player">
+      <view class="onair">
+        <!-- 返回入口：小程序根页面没有系统返回键，必须自己给一个够大的 -->
+        <view class="nav-back" bindtap="onAskStop">
+          <text class="nb-ico">‹</text>
+          <text class="nb-t">收音机</text>
+        </view>
+        <view class="live"><view class="live-dot"></view><text>ON AIR</text></view>
+        <text class="st-name">时光人民广播电台</text>
+      </view>
+
+      <view class="pdate">
+        <text class="py">{{year}}</text>
+        <text class="pd">{{dateText}}</text>
+      </view>
+
+      <view class="now">
+        <view class="now-top">
+          <text class="now-name">{{nowName}}</text>
+          <view class="eq {{paused ? 'halt' : ''}}"><view class="bar e1"></view><view class="bar e2"></view><view class="bar e3"></view><view class="bar e4"></view><view class="bar e5"></view></view>
+        </view>
+        <view class="now-prog"><view class="now-prog-i" style="width:{{nowProg}}%"></view></view>
+        <view class="now-time"><text>{{nowCur}}</text><text>{{nowDur}}</text></view>
+      </view>
+
+      <view class="sigbar" wx:if="{{sigWeak}}">
+        <view class="si"></view>
+        <text class="stx"><text class="b">信号减弱，已换备用节目</text> · 声音不会停</text>
+      </view>
+
+      <view class="qhead">
+        <text class="qh">今日节目单</text>
+        <text class="qc">第 {{curNo}} / {{total}} 段</text>
+      </view>
+
+      <view class="qwrap">
+        <scroll-view class="qlist" scroll-y scroll-into-view="{{scrollTo}}" scroll-with-animation>
+          <view class="q {{item.cls}}" wx:for="{{programs}}" wx:key="i" id="q{{item.i}}">
+            <text class="qn">{{item.mark}}</text>
+            <text class="qt">{{item.name}}</text>
+            <text class="qm">{{item.durText}}</text>
+          </view>
+          <view class="qpad"></view>
+        </scroll-view>
+      </view>
+
+      <view class="transport">
+        <view class="tp" bindtap="onRestartSeg">⏮</view>
+        <view class="tp play {{paused ? 'is-pause' : ''}}" bindtap="onTogglePause">{{paused ? '▶' : '❚❚'}}</view>
+        <view class="tp" bindtap="onNextSeg">⏭</view>
+      </view>
+
+      <text class="pause-tip" wx:if="{{paused}}">已暂停 · 点上面这个键继续</text>
+      <text class="bg-note" wx:else>可以熄屏，声音不会停</text>
+    </view>
+
+    <!-- 收台确认（内联，不弹系统框） -->
+    <view class="sheet-mask" wx:if="{{askStop}}" bindtap="onCancelStop"></view>
+    <view class="sheet {{askStop ? 'up' : ''}}">
+      <view class="sh-t">要回到收音机吗？</view>
+      <view class="sh-d">回去之后，这一期的声音就停了</view>
+      <view class="sh-btn pri" bindtap="onStop">回 到 收 音 机</view>
+      <view class="sh-btn sec" bindtap="onCancelStop">继 续 听</view>
+    </view>
+  </block>
+
+  <!-- ══════════════ 播完 ══════════════ -->
+  <block wx:if="{{stage==='ended'}}">
+    <view class="end">
+      <view class="end-nav">
+        <view class="nav-back" bindtap="onBackBoot">
+          <text class="nb-ico">‹</text>
+          <text class="nb-t">收音机</text>
+        </view>
+      </view>
+      <view class="end-top">
+        <view class="end-mark"><text>收台</text></view>
+        <text class="end-title">这一期播完了</text>
+        <text class="end-sub">{{year}} 年 {{dateText}} · 一共播了 {{playedText}}</text>
+        <text class="end-sub2">共 {{playedCount}} 段，{{lostCount>0 ? lostCount+' 段用了备用节目' : '一段没落下'}}</text>
+      </view>
+
+      <view class="end-list">
+        <view class="er" wx:for="{{endSummary}}" wx:key="n">
+          <text class="er-n">{{item.n}}</text>
+          <text class="er-v">{{item.v}}</text>
+        </view>
+      </view>
+
+      <view class="end-btns">
+        <view class="eb pri" bindtap="onAgain">
+          <text class="eb-t">再 听 一 遍</text>
+          <text class="eb-s">从开场重新播</text>
+        </view>
+        <view class="eb sec" bindtap="onBackBoot">
+          <text class="eb-t">换 一 年</text>
+          <text class="eb-s">回到 {{year}} 年的旋钮</text>
+        </view>
+        <text class="end-foot">已经自动收台，不会继续走流量</text>
+      </view>
+    </view>
+  </block>
+
+  <!-- ══════════════ 配对（首次） ══════════════ -->
+  <!-- 必须能被关掉：之前点遮罩会被 onClosePair 挡回去，没配对成功的用户等于被困在这一层 -->
+  <view class="pair-mask" wx:if="{{showPair}}" bindtap="onClosePair"></view>
+  <view class="pair" wx:if="{{showPair}}">
+    <view class="pair-x" bindtap="onClosePair"><text>✕</text></view>
+    <text class="pair-t">先对一下频率</text>
+    <text class="pair-d">手机上要填电脑的内网地址，形如 http://10.20.0.1:7797</text>
+    <input class="pair-in" value="{{hostDraft}}" bindinput="onHostInput" placeholder="http://10.20.0.1:7797" confirm-type="done" bindconfirm="onPair" />
+    <view class="pair-btn" bindtap="onPair">对 频</view>
+    <text class="pair-warn" wx:if="{{hostWarn}}">{{hostWarn}}</text>
+  </view>
+
+</view>

@@ -1,0 +1,88 @@
+<view class="wrap">
+
+  <view class="hd">
+    <view class="kicker">M2 · 预取队列</view>
+    <view class="h1">一边播，一边备好下一段</view>
+    <view class="sub">大事件在播的 40 秒里，把下一段小事件的字节提前拉到本地；播完直接播本地文件。这一页量的是「预取之后，两段之间还断多久」——那才是用户耳朵听到的卡顿。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">媒体服务地址</view>
+    <input class="inp" value="{{host}}" bindinput="onHost" placeholder="http://10.20.0.1:7799" confirm-type="done" />
+    <view class="hint bad" wx:if="{{hostWarn}}">{{hostWarn}}</view>
+    <view class="hint">共 {{5}} 段 × 40 秒，队列深度 2。真机填电脑内网 IP。</view>
+
+    <view class="row">
+      <view class="btn primary" bindtap="onStart">开始（预取 + 连播）</view>
+      <view class="btn" bindtap="onStop">停</view>
+    </view>
+    <view class="state info">{{stage}}</view>
+  </view>
+
+  <view class="card" wx:if="{{rows.length}}">
+    <view class="lab">分段（毫秒）</view>
+    <view class="thead">
+      <text class="c1">段</text>
+      <text class="c2">方式</text>
+      <text class="c3">出声</text>
+      <text class="c4">间隙</text>
+      <text class="c5">提前量</text>
+    </view>
+    <view wx:for="{{rows}}" wx:key="name" class="trow {{item.mode === '网络' ? 'bad' : ''}}">
+      <text class="c1">{{item.name}}</text>
+      <text class="c2">{{item.mode}}</text>
+      <text class="c3">{{item.srcMs}}</text>
+      <text class="c4">{{item.gapMs === null ? '—' : item.gapMs}}</text>
+      <text class="c5">{{item.aheadMs === null ? '—' : item.aheadMs}}</text>
+    </view>
+    <view class="hint">「提前量」= 这一段在上一段播完之前多久就已下载好。正数越大，预取越从容。</view>
+  </view>
+
+  <view class="card">
+    <view class="lab">结论</view>
+    <view class="stats">
+      <view class="stat">
+        <view class="n small">{{avgGap}}</view>
+        <view class="t">平均间隙</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{maxGap}}</view>
+        <view class="t">最大间隙</view>
+      </view>
+      <view class="stat">
+        <view class="n small">{{hitText}}</view>
+        <view class="t">本地命中</view>
+      </view>
+    </view>
+
+    <view class="clock">首段起播 <text class="mono">{{bootText}}</text> · 预取平均提前 <text class="mono">{{aheadText}}</text> · 额外开销 <text class="mono">{{extraText}}</text></view>
+
+    <view class="state {{verdictKind}}" wx:if="{{verdict}}">{{verdict}}</view>
+
+    <view class="judge">
+      <view class="jrow"><text class="tag green">绿</text>平均间隙 ≤ 300ms：人耳听不出断，架构定案</view>
+      <view class="jrow"><text class="tag yellow">黄</text>300–800ms：比不预取好，但还不够</view>
+      <view class="jrow"><text class="tag red">红</text>&gt; 800ms：先看命中率，命中低就是预取排太晚</view>
+      <view class="jrow"><text class="tag green">注</text>「方式」列出现「网络」= 那段没预取到，走了兜底</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="lab between">
+      <text>事件日志（{{logs.length}}）</text>
+      <text class="copy" bindtap="onCopy">复制结果</text>
+    </view>
+    <scroll-view scroll-y class="logbox">
+      <view wx:for="{{logs}}" wx:key="i" class="logitem {{item.e}}">
+        <text class="lt">{{item.t}}</text>
+        <text class="le">{{item.e}}</text>
+        <text class="lv">{{item.v}}</text>
+      </view>
+      <view wx:if="{{logs.length === 0}}" class="empty">还没有事件</view>
+    </scroll-view>
+  </view>
+
+  <view class="foot">预取替掉了网络那 0.7–1.1 秒，剩下的只有起播 33–88ms</view>
+  <navigator class="navlink" url="/pages/gap/index">回「段间间隙」→</navigator>
+
+</view>

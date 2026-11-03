@@ -1,39 +1,59 @@
-# time-radio
+# 时光电台 · time-radio
 
-#### 介绍
-{**以下是 Gitee 平台说明，您可以替换此简介**
-Gitee 是 OSCHINA 推出的基于 Git 的代码托管平台（同时支持 SVN）。专为开发者提供稳定、高效、安全的云端软件开发协作平台
-无论是个人、团队、或是企业，都能够用 Gitee 实现代码托管、项目管理、协作开发。企业项目请看 [https://gitee.com/enterprises](https://gitee.com/enterprises)}
+一台会说话的收音机。微信小程序负责界面，本机两个 Node 服务负责把文字合成为语音、再按时间线一段段喂给小程序。
 
-#### 软件架构
-软件架构说明
+界面是给 60–80 岁的人用的：一个开机键，没有列表、没有搜索、没有设置项。打开就是在放当年那一天的节目。
 
+## 目录
 
-#### 安装教程
+| 路径 | 内容 |
+|---|---|
+| `实时文本转语音播放测试/` | 小程序工程 + 本地服务，主要代码都在这里 |
+| `PROGRESS.md` | 开发过程与实测记录，每个决策都写了当时的依据 |
+| `DECISIONS.md` | 关键取舍清单（为什么用原生小程序、为什么只连一个端口等） |
+| `26.10.26第一次讨论/`、`26.10.30第二次讨论/` | 两次评审的会议记录与参考材料 |
+| `UI设计-v0.1.html` | 早期界面原型 |
+| `time-machine-mvp-plan/` | 项目计划的可视化页面（离线导出，双击 html 可看） |
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+## 跑起来
 
-#### 使用说明
+前置：Node.js ≥ 18、Python 3（`pip install edge-tts`）。项目没有 npm 依赖，不需要 `npm install`。
 
-1.  xxxx
-2.  xxxx
-3.  xxxx
+```bash
+cd 实时文本转语音播放测试
 
-#### 参与贡献
+npm run demo     # 起 TTS（7788）+ 段落调度器（7797），打印可用的局域网地址
+npm run url      # 只看地址
+npm run stop     # 停掉这两个服务
+```
 
-1.  Fork 本仓库
-2.  新建 Feat_xxx 分支
-3.  提交代码
-4.  新建 Pull Request
+Windows 下双击 `启动演示.bat` 也行，脚本会询问是否清缓存，然后起服务并打印带 ★ 的地址。停止双击 `停止演示.bat`。
 
+小程序侧：微信开发者工具导入 `实时文本转语音播放测试/`，把 `project.config.json` 里的 `appid` 换成自己的（仓库里是 `touristappid`），然后在页面里填入上面打印的地址。客户端只连 7797 一个端口。
 
-#### 特技
+## 音频不在仓库里
 
-1.  使用 Readme\_XXX.md 来支持不同的语言，例如 Readme\_en.md, Readme\_zh.md
-2.  Gitee 官方博客 [blog.gitee.com](https://blog.gitee.com)
-3.  你可以 [https://gitee.com/explore](https://gitee.com/explore) 这个地址来了解 Gitee 上的优秀开源项目
-4.  [GVP](https://gitee.com/gvp) 全称是 Gitee 最有价值开源项目，是综合评定出的优秀开源项目
-5.  Gitee 官方提供的使用手册 [https://gitee.com/help](https://gitee.com/help)
-6.  Gitee 封面人物是一档用来展示 Gitee 会员风采的栏目 [https://gitee.com/gitee-stars/](https://gitee.com/gitee-stars/)
+`dist/`、`*.mp3` 都排除了：一期节目约 11.6 MB，而且每次重新生成都会变，进版本库没有意义。
+
+要自己生成一期：
+
+```bash
+node tools/build_episode.js episodes/1962            # 完整流水线，含年代音效
+node tools/build_episode.js episodes/1962 --no-aged  # 只出干声，快很多
+```
+
+`episodes/*/music/*.mp3`（间奏素材）同样没有入库，缺了会打印 `⚠ 缺失：…（已跳过）` 并继续，不影响出片。
+
+## 测试
+
+```bash
+npm test
+```
+
+四套离线用例，共 206 项：`player`（取段与缓存）、`queue`（段落调度）、`play`（续播与看门狗）、`radio`（首页五态与交互）。全部不依赖网络和真实音频。
+
+## 关于仓库内容
+
+- 人名统一用角色代号（M1 / M2 / M3），内网地址用占位地址，AppID 用 `touristappid`。
+- 密钥不进仓库：TTS 凭据从环境变量或用户目录下的 `secrets.json` 读取，项目里只有空模板 `.secrets.example.json`。
+- `logs/`、`preview-qr.png`、微信开发者工具的本机配置都排除了，clone 下来需要重新设置一次。

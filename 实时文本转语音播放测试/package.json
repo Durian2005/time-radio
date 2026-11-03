@@ -1,0 +1,22 @@
+{
+  "name": "time-machine-radio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "时光电台：微信小程序真机 UI + 本地段落调度器 / TTS 服务",
+  "scripts": {
+    "demo": "node tools/start_demo.js",
+    "demo:clear": "node tools/start_demo.js --clear",
+    "stop": "node tools/stop_ports.js",
+    "url": "node tools/lan_ip.js",
+    "tts": "node tools/tts_server.js 7788",
+    "sched": "node tools/gen_scheduler.js 7797",
+    "media": "node tools/media_server.js 7799",
+    "test": "node tools/player_test.js && node tools/queue_logic_test.js && node tools/play_logic_test.js && node tools/radio_logic_test.js",
+    "sim": "node tools/sim_player.js",
+    "clear": "node tools/clear_cache.js --yes",
+    "migrate": "node tools/migrate_secrets.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
