@@ -885,3 +885,72 @@ stats {"fetched":3,"fallbacks":0,"invalid":0,"failures":0}
 改动：`index.wxml` 加 `bindtap="onVolume"` + 内联 `rotate({{volDeg}})deg`；`index.js` 加 `VOL_BASE_DEG` 常量、`onVolume()`、data `volDeg`、`onUnload` 清定时器；`index.wxss` 加过渡，并删掉写死的 `.knob.vol { transform: ... }`（两处都写会以内联为准，留着只会误导）。
 
 **验证**：`radio_logic_test` 新增 6 条断言（静止角度、点一下转 18°、不跳界面、提示文案、160ms 弹回、连点不卡）。`npm test` **206 项全过**（41 + 50 + 42 + 73）。按 402pt 屏渲染走查，两个旋钮仍是正圆、大小一致、指针清晰。
+
+---
+
+## 十七、2026-11-03（当天第二轮）音量旋钮改成真的能调
+
+上一轮（第十六节）的结论是"调不了，只能引导用户按侧键"。用户追问："不改系统音量，在小程序内部调也不行吗？"——**这个追问是对的，上一轮的结论下早了。**
+
+### 查证结果：文档和社区互相矛盾
+
+| 来源 | 说法 |
+|---|---|
+| 官方 API 文档（当天抓取） | 属性表只有 `src / startTime / title / epname / singer / coverImgUrl / webUrl / protocol / playbackRate`，**没有 `volume`** |
+| 微信开放社区（2025-08 回答） | 「使用 BackgroundAudioManager 时，通过设置 `.volume` 属性（取值范围 0–1）调整播放音量」「仅控制当前音频实例，不影响系统全局音量」 |
+| 两篇第三方实测文章 | 同样说有效，其中一篇用 `setInterval` 逐步改 `volume` 做淡入 |
+
+也就是说它很可能是"文档没写、引擎里有"的属性。而我们要的正是这个语义：只调这个播放实例，不碰系统音量。
+
+### 做法：不赌属性存在，改成"写进去再读回来"
+
+```js
+applyVolume(idx) {
+  const v = VOL_LEVELS[idx].v
+  try {
+    this.bam.volume = v
+    return this.bam.volume === v      // 读回一致才算真的生效
+  } catch (e) { return false }
+}
+```
+
+- 三档循环：`[1, 0.65, 0.35]`（高/中/低），只衰减不放大，手机侧键仍是"总音量"，两个维度分开
+- 指针角度 `-118° / -100° / -82°`（每档 18°），**停了就是当前档位**——因为音量真的变了，档位暗示不再是误导
+- 探测失败时：指针**不动**，toast 退回「音量用手机侧面的音量键调」。绝不出现"指针转了但声音没变"
+- 换 `src` 后部分机型会把实例音量重置成 1，所以 `playIdx` 起播前补一刀 `applyVolume()`
+
+### 验证
+
+`radio_logic_test` 第 11 节重写，共 12 条断言：三档循环的档位/角度/`bam.volume` 实值、提示文案、不跳界面，以及**模拟"基础库没有这个属性"**（`defineProperty` 写不进）时档位与指针都不动、提示回退。
+
+`npm test` **218 项全过**（41 + 50 + 42 + 85）。
+
+**尚未真机确认**：读回通过只证明属性可读写，不证明引擎真的采纳。真机上点一下听声音有没有变小即可判定；若 toast 显示档位但听不出变化，退路是服务端增益——`tools/` 已有 ffmpeg，段地址是 `/audio/<key>.mp3`，可按档位预生成，或加 `&vol=` 参数实时转码。
+
+---
+
+## 十八、2026-11-03（第三轮）音量从三档旋钮改成横向推子（滑杆）
+
+用户要求：「为什么只能选高中低三档？能不能做成常用的滑动调节？」并拍板：**如果基础库不支持 `bam.volume`，就做成假滑杆，外形先行即可**——推翻了上一轮「探测失败必须弹侧键提示」的原则（那是三档时代的取舍，用户已明确改口）。
+
+### 改动
+
+| 文件 | 内容 |
+|---|---|
+| `pages/radio/index.wxml` | 音量旋钮整块换成 `.fader-wrap`：轨道 + 填充条 + 滑块，`touchstart/move/end/cancel` 四个手势与刻度盘同一套写法；调谐旋钮不动 |
+| `pages/radio/index.js` | 删 `VOL_LEVELS` / `volDeg` / `volIdx` / `onVolume`；新增 `volPct`（0–100，默认 100）、`measureVol / onVolStart / onVolMove / onVolEnd / applyVolTouch / pushVolume`；`applyVolume(pct)` 改为按读数写 `p/100` 并读回校验 |
+| `pages/radio/index.wxss` | 新增 `.fader-*` 一组样式（老调音台风格：凹槽轨道 + 黄铜滑块带刻线）；`.knobs` 的 `align-items` 改 `stretch` 让推子垂直居中；`.fader` 触摸区高 72rpx（老人不用精确对准） |
+| `tools/radio_logic_test.js` | 第 11 节重写为 17 条断言 |
+
+### 行为逻辑
+
+- **拖动**：`applyVolTouch` 按触点在轨道里的比例算 `pct`（0–100，越界夹取），`setData` 更新滑块；`pushVolume` 节流 120ms 写一次 `bam.volume`，松手 `pushVolume(true)` 补最终值
+- **支持时**：真控制，`applyVolume()` 读回一致即生效；`playIdx` 起播前的无参补刀保留（换 src 会重置音量）
+- **不支持时（假滑杆）**：首次写读回失败 → `this.volSupported = false`，此后 `applyVolume` 直接返回 false；**滑块照常动、不弹任何 toast**。同一套代码两种行为，UI 无感知差异
+- 滑块位置映射：`left: {{volPct * 0.94 + 3}}%`，避免滑块在两端探出轨道
+
+### 验证
+
+`npm test` **214 项全过**（41 + 50 + 42 + **81**）。radio 测试从 85 → 81：三档循环的断言删掉，换成拖动读数 / 实写播放器 / 越界夹取 / 起播补刀 / **假滑杆模式（滑块动、无提示、不写播放器、起播补刀是空操作不崩）**。
+
+**尚未真机确认**：与上一轮同样的遗留——读回通过 ≠ 引擎采纳。真机拖动听声音是否连续变化即可判定；不支持则假滑杆直接成立（这正是用户要的），不再需要服务端增益兜底。

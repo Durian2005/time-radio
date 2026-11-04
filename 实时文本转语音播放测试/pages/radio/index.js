@@ -22,9 +22,15 @@ const YEAR_MIN = 1949
 const YEAR_MAX = 1972
 const AVAIL_YEAR = '1962'      // M3 素材到位前，只有这一年录好了
 
-// 音量旋钮指针的静止角度。原来写死在 wxss 的 .knob.vol 里，
-// 现在要能被"拧一下再弹回"的反馈改掉，所以搬到 data 里由内联样式下发。
-const VOL_BASE_DEG = -118
+// 音量推子：横向连续滑动（0–100），替代上一版的三档旋钮。
+// 只衰减不放大：100 = 播放器原音量，手机侧键仍是总音量，两个维度分开。
+//
+// BackgroundAudioManager 的官方属性表里没有 volume（只有
+// src/startTime/title/epname/singer/coverImgUrl/webUrl/protocol/playbackRate），
+// 但社区实测说这个实例属性存在。处理办法：
+//   写入后立刻读回，读不回来说明基础库没有它 → this.volSupported = false，
+//   进入「假滑杆」模式：滑块照常动、不弹提示、不再写播放器。
+//   （2026-11-03 用户拍板：外形先行，别拿 toast 破功。）
 const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十',
   '十一', '十二', '十三', '十四', '十五', '十六']
 
@@ -52,7 +58,7 @@ Page({
     needlePct: 56.5,
     dragging: false,
     knobPx: 88,
-    volDeg: VOL_BASE_DEG,
+    volPct: 100,
     total: 16,
     totalText: '21:59',
 
@@ -143,7 +149,6 @@ Page({
   onUnload() {
     this.running = false
     this.clearSteps()
-    if (this.volTimer) { clearTimeout(this.volTimer); this.volTimer = null }
     try { this.bam.stop() } catch (e) {}
   },
 
@@ -208,22 +213,60 @@ Page({
     const p = Math.max(0, Math.min(1, (t.clientX - this.dialRect.left) / this.dialRect.width))
     this.setYear(Math.round(YEAR_MIN + p * (YEAR_MAX - YEAR_MIN)))
   },
-  // ---------- 音量旋钮 ----------
-  // 这个钮调不了音量，而且不是漏写：小程序的后台播放器（BackgroundAudioManager）
-  // 没有 volume 属性，能设音量的 InnerAudioContext 又不支持锁屏/后台播放 ——
-  // 而"锁屏还在响"正是这个项目最核心的验证。所以音量只能交给手机侧键。
-  //
-  // 但一个戳了没反应的钮，老人会反复戳、以为坏了。这里给它一个"拧了一下"的
-  // 机械反馈（指针转 18° 再弹回），同时把他导到真正有效的路径上。
-  // 刻意不显示"档位"：转出来的角度如果暗示音量等级，而音量实际没变，那是更深的误导。
-  onVolume() {
-    if (this.volTimer) clearTimeout(this.volTimer)
-    this.setData({ volDeg: VOL_BASE_DEG + 18 })
-    this.volTimer = setTimeout(() => {
-      this.volTimer = null
-      this.setData({ volDeg: VOL_BASE_DEG })
-    }, 160)
-    wx.showToast({ title: '音量用手机侧面的音量键调', icon: 'none', duration: 2000 })
+  // ---------- 音量推子 ----------
+  // 和刻度盘同一套手势：touchstart/move/end + 量一次轨道矩形。
+  // 拖动中节流写（120ms 一刀），松手补最终值；探测失败后滑块变成纯装饰。
+  measureVol() {
+    wx.createSelectorQuery().in(this).select('#fader').boundingClientRect(r => {
+      if (r && r.width) this.volRect = r
+    }).exec()
+  },
+  onVolStart(e) {
+    this.volDragging = true
+    if (!this.volRect) this.measureVol()
+    this.applyVolTouch(e)
+  },
+  onVolMove(e) {
+    if (!this.volDragging) return
+    this.applyVolTouch(e)
+  },
+  onVolEnd() {
+    if (!this.volDragging) return
+    this.volDragging = false
+    this.pushVolume(true)
+  },
+  applyVolTouch(e) {
+    const t = e.touches && e.touches[0]
+    if (!t || !this.volRect) return
+    const p = Math.max(0, Math.min(1, (t.clientX - this.volRect.left) / this.volRect.width))
+    const pct = Math.round(p * 100)
+    if (pct === this.data.volPct) return
+    this.setData({ volPct: pct })
+    this.pushVolume()
+  },
+  // 拖动中节流；force=true 是松手/起播的「补刀」，绕过节流。
+  pushVolume(force) {
+    const now = Date.now()
+    if (!force && this.lastVolWrite && now - this.lastVolWrite < 120) return
+    this.lastVolWrite = now
+    this.applyVolume()
+  },
+  // 写入音量并立刻读回，返回值就是「是否真的生效」。
+  // 不传值时按当前 volPct 重放一次 —— 换 src 之后部分机型会把音量重置，需要补一刀。
+  // 读不回来就标记 volSupported=false，之后整体进入假滑杆模式（见文件头注释）。
+  applyVolume(pct) {
+    const p = typeof pct === 'number' ? pct : (this.data.volPct == null ? 100 : this.data.volPct)
+    const b = this.bam
+    if (!b || this.volSupported === false) return false
+    const v = p / 100
+    try {
+      b.volume = v
+      if (b.volume !== v) { this.volSupported = false; return false }
+      return true
+    } catch (e) {
+      this.volSupported = false
+      return false
+    }
   },
 
   onTune() {
@@ -560,6 +603,9 @@ Page({
     this.bam.title = y + '年' + d + '· 时光电台'
     this.bam.epname = (item.fallback ? '街头巷尾' : (this.data.nowName)) + ' · 时光人民广播电台'
     this.bam.singer = '时光人民广播电台'
+    // 换 src 之后部分机型会把实例音量重置成 1，所以每次起播都补一刀。
+    // 探测不到 volume 时这里返回 false，是空操作，不影响播放。
+    this.applyVolume()
     this.bam.src = item.path
   },
 

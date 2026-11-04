@@ -33,7 +33,7 @@ function eq(a, b, name) {
 // ---------- 假 BAM ----------
 const handlers = {}
 const bam = {
-  _src: '', title: '', epname: '', singer: '', currentTime: 0, paused: true,
+  _src: '', title: '', epname: '', singer: '', currentTime: 0, paused: true, volume: 1,
   get src() { return this._src },
   set src(v) { this._src = v },
   play() {}, pause() {}, stop() {}, seek() {},
@@ -367,35 +367,62 @@ async function main() {
     P.running = false
   }
 
-  // ══════════ 11. 音量旋钮：点了必须有反馈 ══════════
-  // 它调不了音量 —— 后台播放器（BackgroundAudioManager）没有 volume 属性，
-  // 能调音量的 InnerAudioContext 又不支持锁屏播放，而锁屏播放是这个项目的核心。
-  // 所以这个钮的职责只有两个：给一个"拧了一下"的机械反馈，把人导到手机侧键。
-  console.log('\n【音量旋钮】')
+  // ══════════ 11. 音量推子：连续可拖，探测失败转假滑杆 ══════════
+  // 官方属性表里没有 volume，社区实测说有。支持 → 真控制；
+  // 不支持 → 「假滑杆」模式：滑块照常动、不弹提示、不再写播放器
+  // （2026-11-03 用户拍板：外形先行，别拿 toast 破功）。
+  console.log('\n【音量推子】')
   {
     const P = makePage()
-    eq(P.data.volDeg, -118, '静止角度 -118°')
+    eq(P.data.volPct, 100, '默认满量程（不放大也不衰减）')
+    eq(bam.volume, 1, '起播时播放器音量是 1')
 
-    toasts.length = 0
-    const stageBefore = P.data.stage
-    P.onVolume()
-    eq(P.data.volDeg, -100, '点一下指针转 18°')
-    eq(P.data.stage, stageBefore, '不会跳去别的界面')
-    ok(toasts.some(t => /音量键/.test(t || '')), '提示把人导到手机侧键', JSON.stringify(toasts))
+    // 模拟拖到中点
+    P.volRect = { left: 0, width: 100 }
+    P.applyVolTouch({ touches: [{ clientX: 50 }] })
+    eq(P.data.volPct, 50, '拖到中点读数 50')
+    eq(bam.volume, 0.5, '真写进了播放器实例')
 
-    await new Promise(r => setTimeout(r, 260))
-    eq(P.data.volDeg, -118, '160ms 后弹回原位')
-    if (P.volTimer) clearTimeout(P.volTimer)
+    P.applyVolTouch({ touches: [{ clientX: 120 }] })
+    eq(P.data.volPct, 100, '拖出右边界夹到 100')
+    P.applyVolTouch({ touches: [{ clientX: -5 }] })
+    eq(P.data.volPct, 0, '拖出左边界夹到 0')
+
+    // 拖回满量程，再验证「补刀」：换 src 会重置音量，按当前读数重写
+    P.applyVolTouch({ touches: [{ clientX: 100 }] })
+    eq(P.data.volPct, 100, '拖回 100')
+    bam.volume = 0.42
+    P.applyVolume()
+    eq(bam.volume, 1, '起播前无参补写按当前读数')
+    bam.volume = 0.42
+    P.pushVolume(true)
+    eq(bam.volume, 1, '松手补刀走的是同一条路')
+    ok(toasts.length === 0 || !toasts.some(t => /音量/.test(t || '')), '正常拖动不弹档位 toast')
   }
   {
-    // 连点两下：第二下要重置定时器，否则第一下的回调会把它拽回原位、看起来"卡住"
+    // 关键的一条：基础库没有 volume 时 → 假滑杆。
+    // 滑块照常动（外形先行），但不写播放器、也不弹任何提示。
     const P = makePage()
-    P.onVolume()
-    await new Promise(r => setTimeout(r, 80))
-    P.onVolume()
-    await new Promise(r => setTimeout(r, 220))
-    eq(P.data.volDeg, -118, '连点两次也能回到原位')
-    if (P.volTimer) clearTimeout(P.volTimer)
+    const desc = Object.getOwnPropertyDescriptor(bam, 'volume')
+    const sink = 1
+    Object.defineProperty(bam, 'volume', {
+      configurable: true,
+      get: () => sink,
+      set: () => {}          // 写不进去，读回来还是旧值
+    })
+    toasts.length = 0
+    P.volRect = { left: 0, width: 100 }
+    P.applyVolTouch({ touches: [{ clientX: 30 }] })
+    eq(P.data.volPct, 30, '不支持时滑块照常动（外形先行）')
+    eq(P.volSupported, false, '探测标记为不支持')
+    eq(toasts.length, 0, '不弹任何提示（假滑杆不破功）')
+
+    // 假滑杆模式下起播补刀是空操作，但不能崩
+    P.applyVolume()
+    eq(bam.volume, 1, '假滑杆模式下起播补刀不影响播放')
+
+    if (desc) Object.defineProperty(bam, 'volume', desc)
+    else delete bam.volume
   }
 
   // ══════════ 汇总 ══════════
