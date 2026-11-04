@@ -53,20 +53,34 @@
         <text class="pw-s">按一下就开始，不用选</text>
       </view>
 
-      <view class="knobs">
-        <view class="fader-wrap">
-          <text class="kl">音量</text>
-          <view class="fader" id="fader"
-                bindtouchstart="onVolStart" bindtouchmove="onVolMove" bindtouchend="onVolEnd" bindtouchcancel="onVolEnd">
-            <view class="f-track"><view class="f-fill" style="width:{{volPct}}%"></view></view>
-            <view class="f-thumb" style="left:{{volPct * 0.94 + 3}}%"></view>
+      <!-- 旋钮 + 可展开滑杆包成一组：cab 是 space-between，多一个零高度兄弟
+           会白多分一段间距，包起来就仍然只占原本那一格 -->
+      <view class="deck">
+        <view class="knobs">
+          <view class="knob-wrap" bindtap="onVolToggle">
+            <view class="knob vol" style="width:{{knobPx}}px;height:{{knobPx}}px"><view class="ptr"></view></view>
+            <text class="kl">音量</text>
+            <text class="ks">VOLUME</text>
           </view>
-          <text class="ks">VOLUME</text>
+          <view class="knob-wrap" bindtap="onTune">
+            <view class="knob tune" style="width:{{knobPx}}px;height:{{knobPx}}px"><view class="ptr"></view></view>
+            <text class="kl">调谐</text>
+            <text class="ks">YEAR</text>
+          </view>
         </view>
-        <view class="knob-wrap" bindtap="onTune">
-          <view class="knob tune" style="width:{{knobPx}}px;height:{{knobPx}}px"><view class="ptr"></view></view>
-          <text class="kl">调谐</text>
-          <text class="ks">YEAR</text>
+
+        <!-- 音量滑杆：点音量旋钮才展开，再点旋钮收起。高度 0 ↔ 96rpx 过渡，
+             不遮任何控件，收起后和纯旋钮版长得一样 -->
+        <view class="fader-panel {{volOpen ? 'open' : ''}}">
+          <view class="f-row">
+            <text class="f-end">小</text>
+            <view class="fader" id="fader"
+                  bindtouchstart="onVolStart" bindtouchmove="onVolMove" bindtouchend="onVolEnd" bindtouchcancel="onVolEnd">
+              <view class="f-track"><view class="f-fill" style="width:{{volPct}}%"></view></view>
+              <view class="f-thumb" style="left:{{volPct * 0.94 + 3}}%"></view>
+            </view>
+            <text class="f-end">大</text>
+          </view>
         </view>
       </view>
 
@@ -205,6 +219,25 @@
         <view class="tp" bindtap="onRestartSeg">⏮</view>
         <view class="tp play {{paused ? 'is-pause' : ''}}" bindtap="onTogglePause">{{paused ? '▶' : '❚❚'}}</view>
         <view class="tp" bindtap="onNextSeg">⏭</view>
+
+        <!-- 播放中也能调音量：小旋钮是入口，点开在下面就地展开滑杆。
+             三个传输键仍保持居中，旋钮绝对定位在右侧空位，不抢位置 -->
+        <view class="vol-mini" bindtap="onVolToggle">
+          <view class="knob mini" style="width:{{miniKnobPx}}px;height:{{miniKnobPx}}px"><view class="ptr"></view></view>
+          <text class="vm-l">音量</text>
+        </view>
+      </view>
+
+      <view class="fader-panel {{volOpen ? 'open' : ''}}">
+        <view class="f-row">
+          <text class="f-end">小</text>
+          <view class="fader" id="fader-p"
+                bindtouchstart="onVolStart" bindtouchmove="onVolMove" bindtouchend="onVolEnd" bindtouchcancel="onVolEnd">
+            <view class="f-track"><view class="f-fill" style="width:{{volPct}}%"></view></view>
+            <view class="f-thumb" style="left:{{volPct * 0.94 + 3}}%"></view>
+          </view>
+          <text class="f-end">大</text>
+        </view>
       </view>
 
       <text class="pause-tip" wx:if="{{paused}}">已暂停 · 点上面这个键继续</text>

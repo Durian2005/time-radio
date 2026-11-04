@@ -375,7 +375,16 @@ async function main() {
   {
     const P = makePage()
     eq(P.data.volPct, 100, '默认满量程（不放大也不衰减）')
+    eq(P.data.volOpen, false, '默认收起：只显示旋钮')
     eq(bam.volume, 1, '起播时播放器音量是 1')
+
+    // 旋钮只是入口：点一下展开滑杆，再点一下收起（2026-11-04 用户要求）
+    P.onVolToggle()
+    eq(P.data.volOpen, true, '点旋钮展开滑杆')
+    P.onVolToggle()
+    eq(P.data.volOpen, false, '再点旋钮收起')
+    P.onVolToggle()
+    eq(P.data.volOpen, true, '展开状态可以反复切换')
 
     // 模拟拖到中点
     P.volRect = { left: 0, width: 100 }
@@ -398,6 +407,21 @@ async function main() {
     P.pushVolume(true)
     eq(bam.volume, 1, '松手补刀走的是同一条路')
     ok(toasts.length === 0 || !toasts.some(t => /音量/.test(t || '')), '正常拖动不弹档位 toast')
+  }
+  {
+    // 播放中也要能调：写进去立刻生效，不打断播放界面（2026-11-04 用户要求）
+    const P = makePage()
+    P.data.stage = 'playing'
+    P.running = true
+    P.volRect = { left: 0, width: 100 }
+    bam.paused = false
+    P.applyVolTouch({ touches: [{ clientX: 70 }] })
+    eq(P.data.volPct, 70, '播放中拖到 70')
+    eq(bam.volume, 0.7, '播放中立刻写进播放器（一边听一边调）')
+    eq(P.data.stage, 'playing', '调音量不会打断播放界面')
+    ok(P.running === true, '调音量不会把播放停掉')
+    bam.paused = true
+    P.running = false
   }
   {
     // 关键的一条：基础库没有 volume 时 → 假滑杆。

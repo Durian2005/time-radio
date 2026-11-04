@@ -58,7 +58,9 @@ Page({
     needlePct: 56.5,
     dragging: false,
     knobPx: 88,
+    miniKnobPx: 38,
     volPct: 100,
+    volOpen: false,
     total: 16,
     totalText: '21:59',
 
@@ -91,6 +93,7 @@ Page({
     let sb = 44
     let indH = 50
     let knobPx = 76
+    let miniKnobPx = 38
     try {
       const info = wx.getSystemInfoSync()
       sb = info.statusBarHeight || 44
@@ -101,9 +104,10 @@ Page({
       const w = info.windowWidth || 375
       indH = Math.round(88 * w / 750)
       knobPx = Math.round(170 * w / 750)
+      miniKnobPx = Math.round(76 * w / 750)
     } catch (e) { this.isDevtools = false }
     this.setData({
-      sb: sb, indH: indH, knobPx: knobPx, years: this.buildYears(),
+      sb: sb, indH: indH, knobPx: knobPx, miniKnobPx: miniKnobPx, years: this.buildYears(),
       tuneIdx: this.yearIndex(1962), tuneVal: [this.yearIndex(1962)],
       needlePct: this.yearPct(1962)
     })
@@ -214,10 +218,20 @@ Page({
     this.setYear(Math.round(YEAR_MIN + p * (YEAR_MAX - YEAR_MIN)))
   },
   // ---------- 音量推子 ----------
-  // 和刻度盘同一套手势：touchstart/move/end + 量一次轨道矩形。
+  // 默认只看旋钮（旋钮只是入口，不随音量转 —— 2026-11-04 用户要求）；
+  // 点旋钮在下方就地展开滑杆，再点旋钮收起，展开后一直留着直到再点。
+  // 手势和刻度盘同一套：touchstart/move/end + 量一次轨道矩形。
   // 拖动中节流写（120ms 一刀），松手补最终值；探测失败后滑块变成纯装饰。
+  onVolToggle() {
+    const open = !this.data.volOpen
+    this.volRect = null
+    // 展开后立刻量一次轨道，否则用户第一下拖动会因为没有矩形而丢掉
+    this.setData({ volOpen: open }, () => { if (open) this.measureVol() })
+  },
   measureVol() {
-    wx.createSelectorQuery().in(this).select('#fader').boundingClientRect(r => {
+    // 待机页和播放页各有一条轨道（同一时刻只渲染一条），按当前界面挑 id
+    const sel = this.data.stage === 'playing' ? '#fader-p' : '#fader'
+    wx.createSelectorQuery().in(this).select(sel).boundingClientRect(r => {
       if (r && r.width) this.volRect = r
     }).exec()
   },
@@ -422,6 +436,8 @@ Page({
     if (this.running) return
     this.host = this.data.host
     this.running = true
+    // 换界面后旧轨道的矩形就不作数了，重新量
+    this.volRect = null
     if (this.segs) this.segs.reset()
     this.rows = []
     this.playedSet = {}
@@ -717,6 +733,7 @@ Page({
   onCancelStop() { this.setData({ askStop: false }) },
   onStop() {
     this.running = false
+    this.volRect = null
     this.clearSteps()
     if (this.guardTimer) { clearTimeout(this.guardTimer); this.guardTimer = null }
     try { this.bam.stop() } catch (e) {}
@@ -733,6 +750,7 @@ Page({
   // ---------- 播完 ----------
   finish() {
     this.running = false
+    this.volRect = null
     this.clearSteps()
     if (this.guardTimer) { clearTimeout(this.guardTimer); this.guardTimer = null }
     // 整期播完就不该再说「上次听到第几段」—— 那会让下次开机只播最后一段

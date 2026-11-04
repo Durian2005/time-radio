@@ -277,33 +277,56 @@ page {
   letter-spacing: 1rpx;
 }
 
+/* 旋钮 + 滑杆面板作为一组参与 space-between，避免展开/收起时挤压其他格 */
+.deck {
+  flex: none;
+}
 .knobs {
   display: flex;
   justify-content: space-between;
-  align-items: stretch;
+  align-items: flex-start;
   margin: 20rpx 56rpx 0;
 }
+/* 音量旋钮现在只是「点我调音量」的入口，按下给一点缩进反馈 */
+.knob-wrap:active .knob.vol { transform: scale(.96); }
 .knob-wrap {
   width: 200rpx;
   flex: none;
   text-align: center;
 }
-/* 音量推子：老调音台的横向滑杆。支持 bam.volume 时是真控制；
-   不支持时是「外形先行」的假滑杆 —— 滑块照常动、不弹提示（2026-11-03 拍板）。
-   touch 区做高（72rpx），老人手指不用精确对准滑块。 */
-.fader-wrap {
-  flex: 1;
-  min-width: 0;
+/* 音量滑杆面板：默认收起（高度 0），点音量旋钮才展开一行。
+   支不支持 bam.volume 长得一样 —— 不支持时就是「外形先行」的假滑杆（2026-11-03 拍板）。
+   高度参与过渡，所以收起态要 overflow:hidden，避免滑块在 0 高度里露头。 */
+.fader-panel {
+  height: 0;
+  opacity: 0;
+  overflow: hidden;
+  margin: 0 40rpx;
+  transition: height .22s ease, opacity .18s ease, margin-top .22s ease;
+}
+.fader-panel.open {
+  height: 96rpx;
+  opacity: 1;
+  margin-top: 6rpx;
+}
+.f-row {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  height: 96rpx;
+}
+.f-end {
+  flex: none;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 19rpx;
+  color: #9b7c4a;
+  letter-spacing: 1rpx;
+  padding: 0 8rpx;
 }
 .fader {
   position: relative;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 72rpx;
-  margin-top: 4rpx;
 }
 .f-track {
   position: absolute;
@@ -1018,10 +1041,35 @@ page {
 .qpad { height: 12rpx; }
 
 .transport {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-top: 12rpx;
+}
+/* 播放中的音量入口：绝对定位在右侧空位，三个传输键仍然严格居中 */
+.vol-mini {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 96rpx;
+}
+.vol-mini:active .knob.mini { transform: scale(.94); }
+.vol-mini .vm-l {
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 17rpx;
+  letter-spacing: 2rpx;
+  color: #9b7c4a;
+  margin-top: 3rpx;
+}
+/* 播放页里的滑杆：外层已有 28rpx 内边距，这里少留一点，轨道更宽好拖 */
+.player .fader-panel {
+  margin-left: 6rpx;
+  margin-right: 6rpx;
 }
 .tp {
   width: 76rpx;
