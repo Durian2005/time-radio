@@ -54,9 +54,13 @@
       </view>
 
       <view class="knobs">
-        <view class="knob-wrap" bindtap="onVolume">
-          <view class="knob vol" style="width:{{knobPx}}px;height:{{knobPx}}px;transform:rotate({{volDeg}}deg)"><view class="ptr"></view></view>
+        <view class="fader-wrap">
           <text class="kl">音量</text>
+          <view class="fader" id="fader"
+                bindtouchstart="onVolStart" bindtouchmove="onVolMove" bindtouchend="onVolEnd" bindtouchcancel="onVolEnd">
+            <view class="f-track"><view class="f-fill" style="width:{{volPct}}%"></view></view>
+            <view class="f-thumb" style="left:{{volPct * 0.94 + 3}}%"></view>
+          </view>
           <text class="ks">VOLUME</text>
         </view>
         <view class="knob-wrap" bindtap="onTune">
