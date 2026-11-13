@@ -32,10 +32,12 @@
 
 | 路径 | 内容 | 是否入库 |
 |---|---|---|
-| `dist/` | archive / music 成品 mp3 与 `manifest.json` | 否，随素材包上传 |
-| `samples/fallback/fallback.mp3` | live 合成失败时的兜底音频 | 否，随素材包上传 |
+| `dist/` | archive / music 成品 mp3 与 `manifest.json` | 否，随 `server/` 整目录交付 |
+| `samples/fallback/fallback.mp3` | live 合成失败时的兜底音频 | 否，随 `server/` 整目录交付 |
 | `episodes/` | 时间线 json 与各期台本 | json 入库，音频不入库 |
 | `src/.tts-cache/` | 运行时合成缓存，可随时清空 | 否 |
+
+> 前两项不入库，但已随 `server/` 整目录交付；只有 `git clone` 拿代码时才需要另附素材包。缺 `samples/fallback/fallback.mp3` 时 7797 会拒绝启动。
 
 ---
 

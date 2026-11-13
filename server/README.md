@@ -1,6 +1,6 @@
 # 时光机电台 · 后端（server/）
 
-这个目录是**自包含的**：整目录拷走即可运行，不依赖仓库里的 `client/`、`docs/` 或其它上层文件。
+这个目录是**自包含的**：整目录拷走即可运行，不依赖仓库里的 `client/`、`docs/` 或其它上层文件。音频素材 `dist/` / `samples/` 也在这个目录里，只是没进版本库。
 
 ## 里面是什么
 
@@ -12,10 +12,10 @@
 | `src/tts_tencent.js` / `src/llm.js` / `src/config.js` | 腾讯云 TTS、LLM 文本、密钥读取 |
 | `src/media_server.js` | 7799 媒体探针，仅本地实验页用，正式部署不启动 |
 | `src/build_*.js` 等 | 素材生成、基准、本地演示脚本（离线用，不参与运行时） |
-| `dist/` `samples/` | 音频素材，**不入库**，由素材包提供 |
+| `dist/` `samples/` | 音频素材，**不入库、但已随整目录交付**；只有 git clone 拿代码时才需要另附素材包 |
 | `episodes/` | 时间线 json 与台本 |
 | `API.md` | **接口契约**，前后端唯一约定 |
-| `SERVER_HANDOFF.md` | 给部署同学的一页纸 |
+| `SERVER_HANDOFF.md` | 给部署同学的一页纸（从「拷完文件夹」开始的操作顺序） |
 | `.env.example` | 环境变量模板 |
 | `ecosystem.config.js` | pm2 编排（7788 → 7797） |
 
@@ -50,17 +50,24 @@ pm2 stop all
 
 见 `.env.example`。要点：`SERVER_TOKEN` 在 `NODE_ENV=production` 时**必填**，否则 7797 拒绝启动；`TTS_PYTHON` 留空会自动探测 `python3`；密钥本体放 `~/.config/time-machine/secrets.json`，字段格式见 `src/.secrets.example.json`，**不要放进项目目录**。
 
-## 素材
+## 素材（整目录拷贝的话这一节可以跳过）
 
-`dist/`、`samples/` 被 gitignore，clone 下来是空的。由素材提供方执行：
+`dist/`、`samples/` 被 gitignore，**但已经在这个目录里**。只要对方是文件系统层面拷贝整个 `server/`（U 盘 / 压缩包 / scp），素材就一起过去了，不用再做任何事。放到服务器后自检：
 
 ```bash
-node src/pack_assets.js <素材源目录>
-# 源目录含中文时：ASSETS_SRC=<素材源目录> node src/pack_assets.js
+ls dist/manifest.json samples/fallback/fallback.mp3
+```
+
+两个都在即可。`git clone` 拿到的副本没有这两个目录，7797 会因为缺 `samples/fallback/fallback.mp3` 直接启动失败。
+
+只有在「只传代码、另外单独传素材包」这种交付方式下，才需要素材提供方执行：
+
+```bash
+ASSETS_SRC=<素材源目录> node src/pack_assets.js   # 源目录含中文时用环境变量，别走命令行参数
 tar -czf assets.tar.gz -C server dist samples
 ```
 
-服务器在 `server/` 目录下解开即可。缺少 `samples/fallback/fallback.mp3` 时，live 合成失败会没有兜底音频。
+服务器把 `assets.tar.gz` 解到 `server/` 下（解开后应得到 `server/dist/` 与 `server/samples/`）。缺素材时 `/media/dist/*` 会 404，live 合成失败也没有兜底音频。
 
 ## 接口与验收
 
