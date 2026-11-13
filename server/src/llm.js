@@ -12,9 +12,9 @@
  *   openai  —— POST {baseUrl}/chat/completions，兼容混元 / 百炼 / DeepSeek
  *
  * 用法
- *   node tools/llm.js                     生成 3 段，用默认年份
- *   node tools/llm.js --n=5 --year=1962
- *   node tools/llm.js --provider=mock --delay=500
+ *   node src/llm.js                     生成 3 段，用默认年份
+ *   node src/llm.js --n=5 --year=1962
+ *   node src/llm.js --provider=mock --delay=500
  *
  * ⚠️ 内容边界（DECISIONS.md D-01 / D-05）
  *   大事件（政治历史）必须由 M3 提供台本、人工预审、固化音频，绝不由 LLM 现编。

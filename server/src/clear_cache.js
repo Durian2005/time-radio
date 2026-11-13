@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 清空 TTS 磁盘缓存（tools/.tts-cache/*.mp3）
+ * 清空 TTS 磁盘缓存（src/.tts-cache/*.mp3）
  *
  * 为什么需要它：
  *   缓存 key = sha1(engine|voice|rate|text)，跨进程持久。同一篇稿子第二次合成
@@ -10,8 +10,8 @@
  *   相对 84–210 秒的缓冲窗口有 30–90 倍余量）。**
  *
  * 用法：
- *   node tools/clear_cache.js            只扫描，列出会删什么（默认，安全）
- *   node tools/clear_cache.js --yes      真的删
+ *   node src/clear_cache.js            只扫描，列出会删什么（默认，安全）
+ *   node src/clear_cache.js --yes      真的删
  *
  * 只删 .tts-cache 下的 *.mp3，不碰任何其它目录。合成产物可随时重建。
  */
@@ -61,7 +61,7 @@ for (const r of show) {
 if (!CONFIRM) {
   console.log('')
   console.log('以上只是扫描，没有删任何东西。')
-  console.log('确认要清，加 --yes 重跑：  node tools/clear_cache.js --yes')
+  console.log('确认要清，加 --yes 重跑：  node src/clear_cache.js --yes')
   process.exit(0)
 }
 

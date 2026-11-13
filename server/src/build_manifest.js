@@ -10,7 +10,7 @@
  *   清单把「有哪些可播的」从代码里摘出来，页面只管播放。
  *
  * 用法
- *   node tools/build_manifest.js
+ *   node src/build_manifest.js
  *
  * 时长来源（依次尝试）：
  *   1. dist/<year>-report.json 的 duration —— 生成时就算好了，最准
@@ -75,7 +75,7 @@ function readReport(year) {
 const VARIANT_LABEL = { aged: '年代腔', dry: '干声' }
 
 if (!fs.existsSync(DIST)) {
-  console.error('找不到 dist/ 目录 —— 先用 node tools/build_episode.js episodes/<年> 生成一期')
+  console.error('找不到 dist/ 目录 —— 先用 node src/build_episode.js episodes/<年> 生成一期')
   process.exit(1)
 }
 
@@ -123,7 +123,7 @@ episodes.sort((a, b) => a.year - b.year || (a.variant === 'aged' ? -1 : 1))
 
 const manifest = {
   generatedAt: new Date().toISOString(),
-  note: '本清单由 tools/build_manifest.js 生成，不要手改；重新生成会自动覆盖',
+  note: '本清单由 src/build_manifest.js 生成，不要手改；重新生成会自动覆盖',
   total: episodes.length,
   episodes
 }

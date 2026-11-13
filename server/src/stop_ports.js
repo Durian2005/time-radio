@@ -8,9 +8,9 @@
  *      所以这里先确认进程是 node.exe 才动手。
  *
  * 用法：
- *   node tools/stop_ports.js            默认 7788 7797
- *   node tools/stop_ports.js 7799       只停指定端口
- *   node tools/stop_ports.js --dry      只报告，不动手
+ *   node src/stop_ports.js            默认 7788 7797
+ *   node src/stop_ports.js 7799       只停指定端口
+ *   node src/stop_ports.js --dry      只报告，不动手
  */
 'use strict'
 

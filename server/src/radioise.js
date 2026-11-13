@@ -3,9 +3,9 @@
  * 年代腔音效链 —— 把一段干净的语音/音乐做成「1960 年代半导体收音机」
  *
  * 用法：
- *   node tools/radioise.js <输入音频>            # 同目录产出 -dry.mp3 和 -aged.mp3
- *   node tools/radioise.js <输入音频> --out <目录>
- *   node tools/radioise.js <输入音频> --no-noise # 不加底噪
+ *   node src/radioise.js <输入音频>            # 同目录产出 -dry.mp3 和 -aged.mp3
+ *   node src/radioise.js <输入音频> --out <目录>
+ *   node src/radioise.js <输入音频> --no-noise # 不加底噪
  *
  * 设计依据（D-04）：
  *   年代感来自「频带 + 底噪 + 轻失真」，不来自模型音色。
@@ -89,7 +89,7 @@ if (!argv.length || argv[0] === '-h' || argv[0] === '--help') {
   console.log(`
 年代腔音效链
 
-  node tools/radioise.js <输入音频> [选项]
+  node src/radioise.js <输入音频> [选项]
 
 选项
   --out <目录>     输出目录（默认与输入同目录）

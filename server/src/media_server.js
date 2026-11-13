@@ -12,7 +12,7 @@
  * 两者分开：合成会因为 Key、限流、网络抖动出事，别把播放也一起拖下水。
  *
  * 接口
- *   GET  /manifest.json              可播清单（tools/build_manifest.js 生成）
+ *   GET  /manifest.json              可播清单（src/build_manifest.js 生成）
  *   GET  /media/dist/<file>          成品（含 Range 支持）
  *   GET  /media/samples/<file>       样音
  *   GET  /media/episodes/<file>      台本目录下的间奏等素材
@@ -20,8 +20,8 @@
  *   GET  /                           用法提示
  *
  * 用法
- *   node tools/media_server.js          # 默认端口 7799
- *   node tools/media_server.js 8000
+ *   node src/media_server.js          # 默认端口 7799
+ *   node src/media_server.js 8000
  *
  * ⚠️ Range 不是可选项：
  *   iOS 的播放器会先用 Range 探测（bytes=0-1），再分段拉取。
@@ -193,7 +193,7 @@ function handle(req, res) {
     if (!fs.existsSync(file)) {
       return sendJSON(res, 404, {
         error: '还没有清单',
-        hint: '先跑 node tools/build_manifest.js'
+        hint: '先跑 node src/build_manifest.js'
       })
     }
     const stat = fs.statSync(file)

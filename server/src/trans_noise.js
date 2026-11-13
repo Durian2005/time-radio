@@ -10,8 +10,8 @@
  * 再让语音淡入 0.12 秒盖上去。听感是「沙——」然后人声进来。
  *
  * 用法
- *   node tools/trans_noise.js <输入.mp3> [毫秒=200] [-o 输出.mp3]
- *   node tools/trans_noise.js samples/1962-script.mp3 150 -o samples/trans/n150.mp3
+ *   node src/trans_noise.js <输入.mp3> [毫秒=200] [-o 输出.mp3]
+ *   node src/trans_noise.js samples/1962-script.mp3 150 -o samples/trans/n150.mp3
  *
  * 参数可调（都在下面 AMP / BAND 里）：
  *   AMP 噪声音量，0.03 偏轻、0.05 中等、0.08 明显
@@ -50,7 +50,7 @@ for (let i = 0; i < argv.length; i++) {
 }
 
 if (!input) {
-  console.error('用法：node tools/trans_noise.js <输入.mp3> [毫秒=200] [-o 输出.mp3]')
+  console.error('用法：node src/trans_noise.js <输入.mp3> [毫秒=200] [-o 输出.mp3]')
   process.exit(1)
 }
 if (!fs.existsSync(input)) {

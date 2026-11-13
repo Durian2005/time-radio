@@ -1,59 +1,68 @@
 # 时光电台 · time-radio
 
-一台会说话的收音机。微信小程序负责界面，本机两个 Node 服务负责把文字合成为语音、再按时间线一段段喂给小程序。
+一台会说话的收音机。微信小程序负责界面，后端把文字合成为语音、再按时间线一段段喂给小程序。
 
 界面是给 60–80 岁的人用的：一个开机键，没有列表、没有搜索、没有设置项。打开就是在放当年那一天的节目。
 
-## 目录
+## 工程结构
 
-| 路径 | 内容 |
+2026-11-13 起做了前后端工程分离：**同一个仓库，两个互不依赖的顶层目录**。
+
+| 目录 | 内容 | 谁用 |
+|---|---|---|
+| `client/` | 微信小程序工程（`app.*`、`pages/`、`config.js`、`api.js`、离线用例） | 微信开发者工具导入这个目录 |
+| `server/` | 后端全部代码与文档，**整目录拷走即可独立运行** | 部署同学 / 服务器 |
+| `docs/` | 拆分前的原始工程说明 | 查历史时看 |
+| 根目录 md / html | 两次评审记录、开发进度、决策清单、早期界面原型 | 项目资料 |
+
+前后端唯一的约定是 **`server/API.md`**。运行时小程序只连 `7797` 一个端口；`7788` 是 7797 的内部 TTS 上游，不对公网开放。
+
+## 快速开始
+
+| 想做什么 | 看哪 |
 |---|---|
-| `实时文本转语音播放测试/` | 小程序工程 + 本地服务，主要代码都在这里 |
-| `PROGRESS.md` | 开发过程与实测记录，每个决策都写了当时的依据 |
-| `DECISIONS.md` | 关键取舍清单（为什么用原生小程序、为什么只连一个端口等） |
-| `26.10.26第一次讨论/`、`26.10.30第二次讨论/` | 两次评审的会议记录与参考材料 |
-| `UI设计-v0.1.html` | 早期界面原型 |
-| `time-machine-mvp-plan/` | 项目计划的可视化页面（离线导出，双击 html 可看） |
+| 把后端交给部署同学 | `server/SERVER_HANDOFF.md`（一页纸：依赖、配置、启动、验收） |
+| 了解后端怎么起、目录怎么摆 | `server/README.md` |
+| 查接口字段 | `server/API.md` |
+| 改小程序、填服务地址 | `client/README.md` |
+| 跑离线用例 | `cd client && npm test` |
 
-## 跑起来
-
-前置：Node.js ≥ 18、Python 3（`pip install edge-tts`）。项目没有 npm 依赖，不需要 `npm install`。
+后端本地起服务：
 
 ```bash
-cd 实时文本转语音播放测试
-
-npm run demo     # 起 TTS（7788）+ 段落调度器（7797），打印可用的局域网地址
-npm run url      # 只看地址
-npm run stop     # 停掉这两个服务
+cd server
+cp .env.example .env
+npm run tts      # 7788
+npm run sched    # 7797
 ```
 
-Windows 下双击 `启动演示.bat` 也行，脚本会询问是否清缓存，然后起服务并打印带 ★ 的地址。停止双击 `停止演示.bat`。
-
-小程序侧：微信开发者工具导入 `实时文本转语音播放测试/`，把 `project.config.json` 里的 `appid` 换成自己的（仓库里是 `touristappid`），然后在页面里填入上面打印的地址。客户端只连 7797 一个端口。
+服务器上推荐 `pm2 start ecosystem.config.js`。音频素材不在仓库里，见下一节。
 
 ## 音频不在仓库里
 
 `dist/`、`*.mp3` 都排除了：一期节目约 11.6 MB，而且每次重新生成都会变，进版本库没有意义。
 
-要自己生成一期：
+素材提供方在 `server/` 下执行：
 
 ```bash
-node tools/build_episode.js episodes/1962            # 完整流水线，含年代音效
-node tools/build_episode.js episodes/1962 --no-aged  # 只出干声，快很多
+node src/pack_assets.js <素材源目录>
+# 源目录含中文时改用环境变量更稳（Windows 命令行会转换中文路径）：
+# ASSETS_SRC=<素材源目录> node src/pack_assets.js
+tar -czf assets.tar.gz -C server dist samples
 ```
 
-`episodes/*/music/*.mp3`（间奏素材）同样没有入库，缺了会打印 `⚠ 缺失：…（已跳过）` 并继续，不影响出片。
+服务器上把 `assets.tar.gz` 解到 `server/` 即可。缺素材时 `/media/dist/*` 会返回 404，live 合成失败也没有兜底音频。
 
 ## 测试
 
 ```bash
-npm test
+cd client && npm test
 ```
 
-四套离线用例，共 206 项：`player`（取段与缓存）、`queue`（段落调度）、`play`（续播与看门狗）、`radio`（首页五态与交互）。全部不依赖网络和真实音频。
+四套离线用例共 **222 项**（41 / 50 / 42 / 89）：`player`（取段与缓存）、`queue`（段落调度）、`play`（续播与看门狗）、`radio`（待机页与播放页交互）。不依赖网络、真实音频或 `npm install`。
 
 ## 关于仓库内容
 
 - 人名统一用角色代号（M1 / M2 / M3），内网地址用占位地址，AppID 用 `touristappid`。
-- 密钥不进仓库：TTS 凭据从环境变量或用户目录下的 `secrets.json` 读取，项目里只有空模板 `.secrets.example.json`。
-- `logs/`、`preview-qr.png`、微信开发者工具的本机配置都排除了，clone 下来需要重新设置一次。
+- 密钥不进仓库：TTS 凭据从环境变量或用户目录的 `secrets.json` 读取，项目里只有空模板 `.env.example` 与 `src/.secrets.example.json`。
+- `.env`、`logs/`、`preview-qr.png`、微信开发者工具的本机配置都已排除，clone 下来需要重新设置一次。

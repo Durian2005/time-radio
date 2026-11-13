@@ -5,8 +5,8 @@
  * episode.json  ->  分段 TTS  ->  拼接（含间奏与停顿）  ->  年代腔  ->  成品 mp3 + 报告
  *
  * 用法：
- *   node tools/build_episode.js episodes/1962
- *   node tools/build_episode.js episodes/1962 --no-aged   # 只出干声，跳过音效链（快）
+ *   node src/build_episode.js episodes/1962
+ *   node src/build_episode.js episodes/1962 --no-aged   # 只出干声，跳过音效链（快）
  *
  * episode.json 结构：
  * {
@@ -29,7 +29,8 @@ const { spawnSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
-const FFMPEG = 'E:\\ffmpeg\\bin\\ffmpeg.exe'
+const FFMPEG = process.env.FFMPEG || 'ffmpeg'
+const PYTHON = process.env.TTS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
 const SR = '44100'
 const BR = '96k'
 
@@ -47,7 +48,7 @@ const AGED_CHAIN =
 const DRY_CHAIN = '[0:a]aformat=channel_layouts=mono,loudnorm=I=-16:TP=-1.5:LRA=11[out]'
 
 // 段首「换台噪声」：把 BAM 起播那 350–430ms 的空档，改性质成「收音机在换台」
-// 详见 tools/trans_noise.js 与 README 第十三节
+// 详见 src/trans_noise.js 与 README 第十三节
 function transChain(ms) {
   const sec = Math.max(0.06, ms / 1000)
   const fadeOutAt = Math.max(0, sec - 0.06).toFixed(3)
@@ -95,7 +96,7 @@ function tts(text, voice, rate, outFile) {
     fs.copyFileSync(cached, outFile)
     return { ok: true, ms: 0, cached: true }
   }
-  const r = run('python', [
+  const r = run(PYTHON, [
     '-m', 'edge_tts',
     '--text', text,
     '--voice', voice,
@@ -177,7 +178,7 @@ function applyChain(src, dst, chain, label) {
 const args = process.argv.slice(2)
 const dir = args.find(a => !a.startsWith('--'))
 if (!dir) {
-  console.error('用法：node tools/build_episode.js <episode 目录> [--no-aged]')
+  console.error('用法：node src/build_episode.js <episode 目录> [--no-aged]')
   process.exit(1)
 }
 const noAged = args.includes('--no-aged')

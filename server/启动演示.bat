@@ -8,7 +8,7 @@ rem  Chinese text here breaks lines apart at runtime (verified: half
 rem  a line ends up executed as a command). Every Chinese message is
 rem  printed by the node scripts instead.
 rem
-rem  The actual work is in tools\start_demo.js:
+rem  The actual work is in src\start_demo.js:
 rem    preflight -> start TTS(7788) -> start scheduler(7797)
 rem    -> wait for /health -> wait for planning -> print address
 rem ---------------------------------------------------------------
@@ -27,7 +27,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-node tools\start_demo.js --ask
+node src\start_demo.js --ask
 set RC=%ERRORLEVEL%
 
 echo.

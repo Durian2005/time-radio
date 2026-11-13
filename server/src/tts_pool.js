@@ -20,7 +20,8 @@ const WORKER = path.join(__dirname, 'tts_worker.py')
 class TtsPool {
   constructor(opts = {}) {
     this.size = opts.size || 3
-    this.python = opts.python || 'python'
+    this.python = opts.python || process.env.TTS_PYTHON ||
+      (process.platform === 'win32' ? 'python' : 'python3')
     this.timeoutMs = opts.timeoutMs || 45000
     this.onLog = opts.onLog || (() => {})
 

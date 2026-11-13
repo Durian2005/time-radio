@@ -12,15 +12,16 @@
  *   GET /health                   存活检查
  *
  * 用法
- *   node tools/tts_server.js            # 默认端口 7788
- *   node tools/tts_server.js 8000
+ *   node src/tts_server.js            # 默认端口 7788
+ *   node src/tts_server.js 8000
  *
  * 局域网真机调试：手机和电脑连同一个 WiFi，用电脑的内网 IP 访问
  *   http://192.168.x.x:7788/tts?text=你好
  */
 
+require('./load_env')
 const http = require('http')
-const { spawn } = require('child_process')
+const { spawn, spawnSync } = require('child_process')
 const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
@@ -40,6 +41,18 @@ const POOL_SIZE = parseInt(process.env.TTS_POOL_SIZE || '3', 10)
 // 这道闸不是为了限制自己人，是为了别让局域网里任何一个设备把免费额度刷穿。
 const MAX_TTS_CHARS = parseInt(process.env.TTS_MAX_CHARS || '2000', 10)
 
+// Linux 上通常只有 python3，写死 'python' 会让 edge-tts 直接起不来。
+// TTS_PYTHON 显式指定优先，否则按平台探测。
+function resolvePython() {
+  if (process.env.TTS_PYTHON) return process.env.TTS_PYTHON
+  for (const c of ['python3', 'python']) {
+    const r = spawnSync(c, ['--version'], { stdio: 'ignore' })
+    if (!r.error && r.status === 0) return c
+  }
+  return process.platform === 'win32' ? 'python' : 'python3'
+}
+const PYTHON = resolvePython()
+
 fs.mkdirSync(CACHE, { recursive: true })
 
 let pool = null          // 常驻池；起不来时为 null，退回 spawn
@@ -53,7 +66,7 @@ function hashOf(s) {
  * 选引擎。
  * 显式传 engine 就听它的；不传时看有没有腾讯云密钥——
  * 有就走腾讯云（快 3 倍），没有就退回 edge-tts（能用但慢）。
- * 每次请求重新读密钥文件（位置见 tools/config.js），所以填完不用重启服务。
+ * 每次请求重新读密钥文件（位置见 src/config.js），所以填完不用重启服务。
  */
 function resolveEngine(wanted) {
   if (wanted === 'edge' || wanted === 'tencent') return wanted
@@ -151,7 +164,7 @@ function synthesizeEdge(text, voice, rate, file, key) {
     }
 
     const t0 = Date.now()
-    const p = spawn('python', [
+    const p = spawn(PYTHON, [
       '-m', 'edge_tts',
       '--text', text,
       '--voice', voice,
@@ -378,7 +391,7 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log('  局域网口令 已启用（本机 127.0.0.1 不需要；其它来源要带 X-Demo-Token）')
   } else {
     console.log('  局域网口令 未配置 —— 同一个 WiFi 下任何设备都能调这个接口刷额度')
-    console.log('            跑一次 node tools/migrate_secrets.js 会顺手生成一个')
+    console.log('            跑一次 node src/migrate_secrets.js 会顺手生成一个')
   }
 
   const cfg = tencent.loadSecrets()
@@ -395,6 +408,7 @@ server.listen(PORT, '0.0.0.0', () => {
   const t0 = Date.now()
   pool = new TtsPool({
     size: POOL_SIZE,
+    python: PYTHON,
     onLog: m => console.log('  [pool] ' + m)
   })
   pool.start()

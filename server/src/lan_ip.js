@@ -7,10 +7,10 @@
  * 要填哪一个是靠猜的，填错了手机上永远「对不上频率」。
  *
  * 用法：
- *   node tools/lan_ip.js              打印带 ★ 的推荐地址
- *   node tools/lan_ip.js --port 7797  指定端口（默认 7797）
- *   node tools/lan_ip.js --one        只输出推荐 URL（给脚本用）
- *   node tools/lan_ip.js --json       输出结构化结果
+ *   node src/lan_ip.js              打印带 ★ 的推荐地址
+ *   node src/lan_ip.js --port 7797  指定端口（默认 7797）
+ *   node src/lan_ip.js --one        只输出推荐 URL（给脚本用）
+ *   node src/lan_ip.js --json       输出结构化结果
  */
 'use strict'
 

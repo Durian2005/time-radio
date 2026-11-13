@@ -12,8 +12,8 @@
  * 密钥来源（优先级从高到低）
  *   1. 环境变量 TENCENT_SECRET_ID / TENCENT_SECRET_KEY
  *   2. secrets.json 里的 tencent.secretId / secretKey
- *      （位置：%APPDATA%\time-machine\secrets.json，见 tools/config.js；
- *        旧的 tools/.secrets.json 仍兼容，但只作兜底并会打警告）
+ *      （位置：%APPDATA%\time-machine\secrets.json，见 src/config.js；
+ *        旧的 src/.secrets.json 仍兼容，但只作兜底并会打警告）
  *
  * ⚠ 只需要 SecretId + SecretKey。AppID 不参与 TC3 签名，模板里留着只是备用。
  * ⚠ SecretKey 只在新建密钥时显示一次，丢了只能删了重建。
@@ -340,7 +340,7 @@ if (require.main === module) {
   (async () => {
     const cfg = loadSecrets()
     if (!cfg) {
-      console.error('✗ 找不到密钥。先跑 node tools/migrate_secrets.js，再往 ' + config.userSecretsFile() + ' 里填。')
+      console.error('✗ 找不到密钥。先跑 node src/migrate_secrets.js，再往 ' + config.userSecretsFile() + ' 里填。')
       process.exit(1)
     }
     // 只回显长度和固定前缀。SecretId 的后半段同样是凭据的一半，

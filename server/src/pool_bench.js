@@ -1,7 +1,7 @@
 /**
  * 常驻池 vs 冷启动 对比基准
  * ========================
- * 用法：node tools/pool_bench.js
+ * 用法：node src/pool_bench.js
  *
  * 量三件事：
  *   1. 冷启动（每次 spawn python -m edge_tts）单次耗时 —— 基线

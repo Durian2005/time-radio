@@ -11,8 +11,8 @@
 // 隐藏入口：长按频率窗上的铜牌 3 秒 → pages/live（原来那页调试表格）
 
 const { req, sleep, createSegmentClient } = require('../common/player.js')
+const { STORE_HOST, DEFAULT_HOST, API } = require('../../config.js')
 
-const STORE_HOST = 'tm_radio_host_v1'
 const STORE_RESUME = 'tm_radio_resume_v1'
 const DEPTH = 2
 const WAIT_CUR = 8000
@@ -120,7 +120,7 @@ Page({
       })
     } else {
       // 开发者工具里 localhost 就是电脑自己，先垫上，省得每次手打
-      const d = this.isDevtools ? 'http://localhost:7797' : ''
+      const d = this.isDevtools ? DEFAULT_HOST : ''
       this.setData({ hostDraft: d, showPair: !d, host: d })
       if (d) this.ping(d).then(ok => { if (ok) this.loadPlanQuiet(d) })
     }
@@ -373,7 +373,7 @@ Page({
 
   async ping(host) {
     try {
-      const r = await req(host + '/health', 4000)
+      const r = await req(host + API.health, 4000)
       return !!(r && r.statusCode === 200)
     } catch (e) { return false }
   },
@@ -397,7 +397,7 @@ Page({
   // 待机屏上把「期数 / 全长」填出来，让人知道这一期多长
   async loadPlanQuiet(host) {
     try {
-      const r = await req(host + '/plan', 6000)
+      const r = await req(host + API.plan, 6000)
       const j = r.data
       if (!j || !j.ok) return
       if (j.state === 'ready' && j.total > 0) {
@@ -509,14 +509,14 @@ Page({
     let nudged = false
     for (;;) {
       if (!this.running) throw new Error('已停止')
-      const r = await req(host + '/plan', 8000)
+      const r = await req(host + API.plan, 8000)
       const j = r.data
       if (!j || !j.ok) throw new Error('调度器没应答')
       if (j.state === 'ready' && j.total > 0) return j
       if (j.state === 'failed') throw new Error('节目单没排出来')
       if (j.state === 'idle' && !nudged) {
         nudged = true
-        await req(host + '/reset', 20000)
+        await req(host + API.reset, 20000)
       }
       if (Date.now() - t0 > 40000) throw new Error('等太久了')
       await sleep(400)
