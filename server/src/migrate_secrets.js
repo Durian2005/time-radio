@@ -2,7 +2,7 @@
 /**
  * 把密钥从项目目录搬到用户目录
  * ----------------------------
- * 搬什么：tools/.secrets.json  →  %APPDATA%\time-machine\secrets.json
+ * 搬什么：src/.secrets.json  →  %APPDATA%\time-machine\secrets.json
  * 为什么：密钥留在项目目录里，打包/拷贝/误提交就等于泄露；而 SecretKey 只在
  *         创建时显示一次，丢了只能重建。
  *
@@ -14,8 +14,8 @@
  * 那个 token 是 /tts 的局域网口令（本机 127.0.0.1 调用不需要）。
  *
  * 用法：
- *   node tools/migrate_secrets.js           # 先看会做什么（不改）
- *   node tools/migrate_secrets.js --yes     # 真的搬
+ *   node src/migrate_secrets.js           # 先看会做什么（不改）
+ *   node src/migrate_secrets.js --yes     # 真的搬
  */
 
 const crypto = require('crypto')
@@ -50,7 +50,7 @@ function main() {
   }
 
   if (!old && !cur) {
-    console.log('两边都没有密钥。想用 TTS，请先复制 tools/.secrets.example.json 到')
+    console.log('两边都没有密钥。想用 TTS，请先复制 src/.secrets.example.json 到')
     console.log('  ' + TARGET)
     console.log('再填 tencent.secretId / tencent.secretKey。')
     process.exit(0)
@@ -90,7 +90,7 @@ function main() {
 
   if (!CONFIRM) {
     console.log('以上只是预演，什么都没做。')
-    console.log('确认要搬，重跑：  node tools/migrate_secrets.js --yes')
+    console.log('确认要搬，重跑：  node src/migrate_secrets.js --yes')
     console.log('')
     console.log('搬完旧文件不会被删，会改名成：')
     console.log('  ' + path.join(DIR, 'secrets.legacy-' + stamp() + '.bak'))

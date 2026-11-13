@@ -23,18 +23,15 @@
 //   })
 //   const item = await this.segs.ensure(3, 8000)
 
+const { req } = require('../../api.js')
+const { API } = require('../../config.js')
+
 const DEFAULT_MIN_BYTES = 4096
 const DEFAULT_POLL_MS = 300      // 段还没就绪时的轮询间隔
 const DEFAULT_RETRY_MS = 400     // 请求失败/文件无效后的重试间隔
 
 function sleep(ms) {
   return new Promise(r => setTimeout(r, ms))
-}
-
-function req(url, timeout) {
-  return new Promise((resolve, reject) => {
-    wx.request({ url, method: 'GET', timeout: timeout || 15000, success: resolve, fail: reject })
-  })
 }
 
 // 读临时文件大小。不同基础库把 size 放在 stats 里或直接平铺，两种都兜。
@@ -64,10 +61,10 @@ function createSegmentClient(options) {
   // 问调度器「第 i 段现在有没有」。200+ready → 有地址；202 → 还在做。
   function segInfo(i, wait) {
     const w = Math.max(0, Math.round(wait || 0))
-    return req(getHost() + '/seg?i=' + i + '&wait=' + w, w + 8000).then(res => {
+    return req(getHost() + API.seg + '?i=' + i + '&wait=' + w, w + 8000).then(res => {
       if (res.statusCode === 200 && res.data && res.data.ready) return res.data
       if (res.statusCode === 202) return Object.assign({ ready: false }, res.data)
-      throw new Error('/seg?i=' + i + ' HTTP ' + res.statusCode)
+      throw new Error(API.seg + '?i=' + i + ' HTTP ' + res.statusCode)
     })
   }
 

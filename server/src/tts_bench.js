@@ -8,9 +8,9 @@
  *   3. 生成结果落在 samples/voices/，可直接连着听
  *
  * 用法
- *   node tools/tts_bench.js                # 只做延迟对比
- *   node tools/tts_bench.js --voices       # 延迟对比 + 全部候选音色样音
- *   node tools/tts_bench.js --voices --only=101013,101021
+ *   node src/tts_bench.js                # 只做延迟对比
+ *   node src/tts_bench.js --voices       # 延迟对比 + 全部候选音色样音
+ *   node src/tts_bench.js --voices --only=101013,101021
  */
 
 const fs = require('fs')
@@ -88,7 +88,7 @@ async function latencyCompare() {
   if (!cfg) {
     console.log('')
     console.log('  ✗ 没有腾讯云密钥，跳过腾讯云那一组。')
-    console.log('    先跑 node tools/migrate_secrets.js，再把 secretId / secretKey 写进用户目录的 secrets.json。')
+    console.log('    先跑 node src/migrate_secrets.js，再把 secretId / secretKey 写进用户目录的 secrets.json。')
     return
   }
   console.log('  腾讯云：VoiceType ' + cfg.ttsVoiceType + '，' + cfg.sampleRate + 'Hz，语速 ' + cfg.speechRate)

@@ -6,9 +6,9 @@
  * （TTS 要拉 3 个 python worker，调度器要读时间线并跑一轮规划，耗时差别很大）。
  *
  * 也可当脚本用：
- *   node tools/wait_ready.js 7788           最多等 30 秒
- *   node tools/wait_ready.js 7797 60000     最多等 60 秒
- *   node tools/wait_ready.js 7797 0         只看一眼（0 = 不等待）
+ *   node src/wait_ready.js 7788           最多等 30 秒
+ *   node src/wait_ready.js 7797 60000     最多等 60 秒
+ *   node src/wait_ready.js 7797 0         只看一眼（0 = 不等待）
  *
  * 退出码：0 现在可用（刚起来的） / 2 早就可用（本来就在跑）/ 1 超时
  */
@@ -78,7 +78,7 @@ if (require.main === module) {
   const timeout = process.argv[3] == null ? 30000 : parseInt(process.argv[3], 10)
 
   if (!port) {
-    console.error('用法: node tools/wait_ready.js <port> [timeoutMs]')
+    console.error('用法: node src/wait_ready.js <port> [timeoutMs]')
     process.exit(1)
   }
 

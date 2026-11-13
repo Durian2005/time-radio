@@ -34,8 +34,8 @@
  *   GET /health               存活 + 全局状态
  *
  * 用法
- *   node tools/tts_server.js 7788      # 必须先起
- *   node tools/gen_scheduler.js 7797
+ *   node src/tts_server.js 7788      # 必须先起
+ *   node src/gen_scheduler.js 7797
  *
  * ⚠️ 客户端只需要连 7797 一个端口 —— archive/music 由本服务从 dist/ 直接发，
  *    不再依赖 media_server(7799)。少一个端口就少一种现场出错的可能。
@@ -49,6 +49,7 @@ const http = require('http')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+require('./load_env')
 const llm = require('./llm')
 
 const ROOT = path.resolve(__dirname, '..')
@@ -457,6 +458,17 @@ async function handle(req, res) {
     return res.end('method not allowed')
   }
 
+  // 对外鉴权：生产模式必须配 SERVER_TOKEN。未配置时行为与拆分前一致（开发模式）。
+  // /reset、/ensure、/seg 都会触发合成，公网裸奔会被刷 TTS 额度。
+  const token = process.env.SERVER_TOKEN || ''
+  if (token && String(req.headers['x-demo-token'] || u.searchParams.get('token') || '') !== token) {
+    res.writeHead(401, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8' })
+    return res.end(JSON.stringify({
+      error: '需要口令',
+      hint: '所有请求需带 X-Demo-Token 头（值见 server/.env 的 SERVER_TOKEN）'
+    }))
+  }
+
   if (p === '/') {
     res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' })
     return res.end([
@@ -603,6 +615,12 @@ function scanNics() {
     }
   }
   return out
+}
+
+// 生产部署的硬闸：7797 会直接面对公网，没口令就不许起来。
+if (process.env.NODE_ENV === 'production' && !process.env.SERVER_TOKEN) {
+  console.error('[启动失败] NODE_ENV=production 时必须设置 SERVER_TOKEN（见 .env.example）')
+  process.exit(1)
 }
 
 server.listen(PORT, '0.0.0.0', () => {

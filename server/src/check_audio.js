@@ -14,8 +14,8 @@
  *   · 时长 < MIN_SEC   → 疑似截断（默认 0.5 秒）
  *
  * 用法：
- *   node tools/check_audio.js            # 体检 samples/ 与 dist/
- *   node tools/check_audio.js --fix-hint # 顺便打印出问题文件的重生成建议
+ *   node src/check_audio.js            # 体检 samples/ 与 dist/
+ *   node src/check_audio.js --fix-hint # 顺便打印出问题文件的重生成建议
  */
 const fs = require('fs')
 const path = require('path')

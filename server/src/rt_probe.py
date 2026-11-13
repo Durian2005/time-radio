@@ -10,9 +10,9 @@
 - 总耗时 / 音频时长 决定「边合成边播」是否追得上播放速度
 
 用法：
-    python tools/rt_probe.py                  # 跑默认的四档长度
-    python tools/rt_probe.py --text "你好"    # 指定文本
-    python tools/rt_probe.py --with-ffmpeg    # 额外测年代腔滤镜的耗时
+    python src/rt_probe.py                  # 跑默认的四档长度
+    python src/rt_probe.py --text "你好"    # 指定文本
+    python src/rt_probe.py --with-ffmpeg    # 额外测年代腔滤镜的耗时
 """
 
 import argparse

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * 把 tools/llm.js 里内嵌的稿子导出成可读文档（稿子-16篇.md）。
+ * 把 src/llm.js 里内嵌的稿子导出成可读文档（稿子-16篇.md）。
  *
  * 为什么要有这个：稿子是写在 llm.js 的 MOCK_POOL 数组里的（不是独立文件），
  * 想给老师看、想贴进论文附录、想核对字数都看不见。导出一次即可。
  *
- * 用法：node tools/export_scripts.js
+ * 用法：node src/export_scripts.js
  */
 const fs = require('fs')
 const path = require('path')
@@ -17,7 +17,7 @@ const OUT = path.join(__dirname, '..', '稿子-16篇.md')
 const lines = []
 lines.push('# 模拟「文档 → 语音」用的 ' + MOCK_POOL.length + ' 篇稿子')
 lines.push('')
-lines.push('> 来源：`tools/llm.js` 的 `MOCK_POOL` 数组（内嵌在代码里，不是独立文件）。')
+lines.push('> 来源：`src/llm.js` 的 `MOCK_POOL` 数组（内嵌在代码里，不是独立文件）。')
 lines.push('> 取稿方式是**发牌式**（一副牌发完再洗新的），所以连续两轮各 8 段之间**不重复**。')
 lines.push('> 时长按实测语速 4.69 字/秒折算，仅作参考。')
 lines.push('')

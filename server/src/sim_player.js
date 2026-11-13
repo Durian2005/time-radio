@@ -10,9 +10,9 @@
  *   · 总时长够不够 20 分钟
  *
  * 用法
- *   node tools/sim_player.js               # 真实节奏，22 分钟
- *   node tools/sim_player.js --speed=6     # 六倍速压测（播放窗口缩短，更容易缺货）
- *   node tools/sim_player.js --host=http://10.20.0.1:7797
+ *   node src/sim_player.js               # 真实节奏，22 分钟
+ *   node src/sim_player.js --speed=6     # 六倍速压测（播放窗口缩短，更容易缺货）
+ *   node src/sim_player.js --host=http://10.20.0.1:7797
  *
  * ⚠️ 加速只压缩「播放时长」，不压缩「生成耗时」—— 所以 speed 越大越严苛。
  *    这是有意的：真机 1 倍速能过，六倍速也能过，才算有余量。

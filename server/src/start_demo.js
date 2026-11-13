@@ -6,13 +6,13 @@
  *   1. "起来了"要能确认 —— 这里用 /health 探测，而不是 sleep 赌时间；
  *   2. 起不来时窗口会一闪而过，报错就没了 —— 这里把每个服务的输出写进
  *      logs/*.log，失败时直接把最后几行打出来；
- *   3. 手机要填的那个地址得有人算 —— 复用 tools/lan_ip.js 的网卡排序。
+ *   3. 手机要填的那个地址得有人算 —— 复用 src/lan_ip.js 的网卡排序。
  *
  * 用法：
- *   node tools/start_demo.js              直接起（服务已在跑就跳过）
- *   node tools/start_demo.js --clear      先清 TTS 缓存再起（现场真合成）
- *   node tools/start_demo.js --ask        先问一句要不要清缓存（批处理用）
- *   node tools/start_demo.js --quiet      不打印使用说明（给脚本用）
+ *   node src/start_demo.js              直接起（服务已在跑就跳过）
+ *   node src/start_demo.js --clear      先清 TTS 缓存再起（现场真合成）
+ *   node src/start_demo.js --ask        先问一句要不要清缓存（批处理用）
+ *   node src/start_demo.js --quiet      不打印使用说明（给脚本用）
  */
 'use strict'
 
@@ -44,7 +44,7 @@ const SERVICES = [
     key: 'tts',
     label: 'TTS 合成服务',
     port: 7788,
-    script: 'tools/tts_server.js',
+    script: 'src/tts_server.js',
     waitMs: 45000,
     hint: '常见原因：密钥没配好（%APPDATA%\\time-machine\\secrets.json），或 7788 被别的程序占用'
   },
@@ -52,7 +52,7 @@ const SERVICES = [
     key: 'sched',
     label: '段落调度器',
     port: 7797,
-    script: 'tools/gen_scheduler.js',
+    script: 'src/gen_scheduler.js',
     waitMs: 45000,
     hint: '常见原因：时间线文件缺失，或 7797 被别的程序占用'
   }
@@ -196,7 +196,7 @@ function askClear() {
     const r = stopPorts(SERVICES.map(s => s.port))
     if (r.stopped.length) line('        已先停掉旧的 ' + r.stopped.map(x => x.port).join(' / '))
     try {
-      require('child_process').execFileSync(process.execPath, ['tools/clear_cache.js', '--yes'], {
+      require('child_process').execFileSync(process.execPath, ['src/clear_cache.js', '--yes'], {
         cwd: ROOT,
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf8'
@@ -239,7 +239,7 @@ function askClear() {
       tailLog(spawned.logPath, 20)
       if (started.length) {
         line('  注意：' + started.map(s => s.label + '（:' + s.port + '）').join('、') + ' 已经起来了，')
-        line('        要清干净请跑 node tools/stop_ports.js')
+        line('        要清干净请跑 node src/stop_ports.js')
       }
       process.exit(1)
     }
@@ -305,7 +305,7 @@ function askClear() {
     line('  万一关掉窗口后发现连不上，重新双击 启动演示.bat 即可 ——')
     line('  它会认出服务已在跑，不会重复启动，只把地址再报一遍。')
     line('')
-    line('  要停服务：双击 停止演示.bat，或跑 node tools/stop_ports.js')
+    line('  要停服务：双击 停止演示.bat，或跑 node src/stop_ports.js')
     line('')
   }
 })()
