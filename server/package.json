@@ -1,0 +1,24 @@
+{
+  "name": "time-machine-radio-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "时光机电台后端：段落调度器 7797 + TTS 7788 + 媒体探针 7799",
+  "scripts": {
+    "start": "node src/start_demo.js",
+    "tts": "node src/tts_server.js 7788",
+    "sched": "node src/gen_scheduler.js 7797",
+    "media": "node src/media_server.js 7799",
+    "stop": "node src/stop_ports.js",
+    "url": "node src/lan_ip.js",
+    "clear": "node src/clear_cache.js --yes",
+    "migrate": "node src/migrate_secrets.js",
+    "sim": "node src/sim_player.js",
+    "build:episode": "node src/build_episode.js",
+    "build:manifest": "node src/build_manifest.js",
+    "check:audio": "node src/check_audio.js",
+    "pack:assets": "node src/pack_assets.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
