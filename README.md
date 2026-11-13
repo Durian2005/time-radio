@@ -21,7 +21,7 @@
 
 | 想做什么 | 看哪 |
 |---|---|
-| 把后端交给部署同学 | `server/SERVER_HANDOFF.md`（一页纸：依赖、配置、启动、验收） |
+| 把后端交给部署同学 | `server/SERVER_HANDOFF.md`（一页纸：到手自检、依赖、配置、启动、验收） |
 | 了解后端怎么起、目录怎么摆 | `server/README.md` |
 | 查接口字段 | `server/API.md` |
 | 改小程序、填服务地址 | `client/README.md` |
@@ -36,22 +36,27 @@ npm run tts      # 7788
 npm run sched    # 7797
 ```
 
-服务器上推荐 `pm2 start ecosystem.config.js`。音频素材不在仓库里，见下一节。
+服务器上推荐 `pm2 start ecosystem.config.js`。音频素材不在版本库里、但已在 `server/` 目录内，见下一节。
 
-## 音频不在仓库里
+## 音频不在版本库，但在 server/ 目录里
 
 `dist/`、`*.mp3` 都排除了：一期节目约 11.6 MB，而且每次重新生成都会变，进版本库没有意义。
 
-素材提供方在 `server/` 下执行：
+**给部署同学直接拷整个 `server/` 文件夹即可**：素材已经在里面，一次拷走就齐。唯一的红线是不能用 `git clone` 代替——clone 下来的 `dist/` 和 `samples/` 是空的，7797 起不来。拷过去后自检：
 
 ```bash
-node src/pack_assets.js <素材源目录>
-# 源目录含中文时改用环境变量更稳（Windows 命令行会转换中文路径）：
-# ASSETS_SRC=<素材源目录> node src/pack_assets.js
+cd server && ls dist/manifest.json samples/fallback/fallback.mp3
+```
+
+只有在「代码与素材分开传」时，才需要素材提供方重新归集并打素材包：
+
+```bash
+ASSETS_SRC=<素材源目录> node src/pack_assets.js
+# 源目录含中文时改用环境变量更稳（Windows 命令行会转换中文路径）
 tar -czf assets.tar.gz -C server dist samples
 ```
 
-服务器上把 `assets.tar.gz` 解到 `server/` 即可。缺素材时 `/media/dist/*` 会返回 404，live 合成失败也没有兜底音频。
+服务器把 `assets.tar.gz` 解到 `server/` 即可。缺素材时 `/media/dist/*` 会返回 404，live 合成失败也没有兜底音频。
 
 ## 测试
 

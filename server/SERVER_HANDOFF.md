@@ -1,46 +1,64 @@
 # 给部署同学的一页纸
 
-你要的只是后端：**把 `server/` 整个目录拿走就够了**，不用 clone 整个仓库，也不用管小程序代码。
+你只需要后端：拿到 **`server/` 整个文件夹**就够了，不用 clone 仓库，也不用管小程序代码。
 
-## 1. 你会拿到两样东西
+> ⚠️ 请**直接拷贝整个文件夹**（U 盘 / 压缩包 / scp / 网盘）。**不要改用 `git clone`**：音频素材被 gitignore，clone 下来的 `dist/` 和 `samples/` 是空的，7797 会起不来。
 
-| 东西 | 放到哪 |
-|---|---|
-| `server/` 目录（代码 + 文档 + 时间线 json） | 服务器上任意位置，记为 `<server>` |
-| `assets.tar.gz`（音频素材包） | 解开到 `<server>/` 下，得到 `<server>/dist/` 和 `<server>/samples/` |
+## 0. 到手先自检一次
 
-素材不在 Git 仓库里，所以第二样不能漏。`episodes/` 的时间线 json 已经随代码一起给你了。
+拷到服务器后，第一件事：
 
-## 2. 环境
+```bash
+cd <server>          # 你放 server/ 的位置；路径随便，目录改名也行
+ls dist/manifest.json samples/fallback/fallback.mp3 episodes/timeline-1962-20min.json
+```
+
+- **三个文件都在** → 素材齐了，直接进第 1 步。
+- **`dist/` 或 `samples/` 是空的** → 你拿到的是 clone 出来的代码，不是整目录拷贝。找素材提供方补一个 `assets.tar.gz`，解到 `<server>/` 下（解开后应得到 `<server>/dist/` 和 `<server>/samples/`）。
+
+文件夹里已经有：服务代码 `src/`、音频素材 `dist/` + `samples/`、时间线 `episodes/`、接口契约 `API.md`、配置模板 `.env.example`、pm2 编排 `ecosystem.config.js`。
+**里面故意没有 `.env` 和任何密钥**，这两样由你在服务器上自己创建。
+
+## 接下来按顺序做 5 步
+
+| 步 | 做什么 | 章节 |
+|---|---|---|
+| 1 | 装 Node ≥ 18 / Python 3 + edge-tts / pm2 | §1 |
+| 2 | `cp .env.example .env`，填 `SERVER_TOKEN` | §2 |
+| 3 | `pm2 start ecosystem.config.js` | §3 |
+| 4 | 跑 5 条 curl 验收 | §4 |
+| 5 | 把服务地址和 token 发回小程序端 | §5 |
+
+## 1. 环境
 
 | 依赖 | 版本 / 安装 | 是否必需 |
 |---|---|---|
 | Node.js | ≥ 18 | **必需** |
-| Python 3 | `pip install -r requirements.txt` | 用 edge-tts 时必需；配了腾讯云 TTS 密钥可不要 |
-| ffmpeg | 系统包管理器装 | 可选，不装会退化为字节拼接 |
-| pm2 | `npm i -g pm2` | 推荐，也可以用两个终端手动起 |
+| Python 3 + edge-tts | `pip install -r requirements.txt` | **必需**（除非配了腾讯云 TTS 密钥，见 §2） |
+| ffmpeg | 系统包管理器装 | 可选，不装会退化为字节拼接，服务仍能跑 |
+| pm2 | `npm i -g pm2` | 推荐，也可以开两个终端手动起 |
 
 没有任何 npm 第三方依赖，**不用 `npm install`**。
 
-## 3. 配置
+## 2. 配置
 
 ```bash
 cd <server>
 cp .env.example .env
 ```
 
-必须改这几项：
+`.env` 只留在服务器上，不要提交、不要外传。必须改这几项：
 
 | 变量 | 填什么 |
 |---|---|
 | `NODE_ENV` | `production` |
 | `SERVER_TOKEN` | 自己生成一个随机串。**生产模式不填会拒绝启动** |
-| `TTS_PYTHON` | 留空自动探测；若服务器只有 `python3` 而探测失败，显式填 `python3` |
+| `TTS_PYTHON` | 留空自动探测；若服务器只有 `python3` 且探测失败，显式填 `python3` |
 | `TTS_URL` | 保持 `http://127.0.0.1:7788`，不要改成公网地址 |
 
 腾讯云 TTS 是可选加速项：要用就把密钥写进服务器上的 `~/.config/time-machine/secrets.json`（字段格式见 `src/.secrets.example.json`），**不要写进项目目录，也不要提交**。不配就自动用 edge-tts。
 
-## 4. 启动
+## 3. 启动
 
 ```bash
 cd <server>
@@ -49,9 +67,10 @@ pm2 logs
 ```
 
 会起两个进程：`tm-tts`(7788) 在后面、`tm-scheduler`(7797) 对外。
-**防火墙/安全组只放行 7797**，7788 仅本机回环使用，不要暴露。
+**防火墙 / 安全组只放行 7797**，7788 仅本机回环使用，不要暴露。
+文件夹里那两个 `.bat` 是 Windows 本机演示用的，Linux 上不用。
 
-## 5. 验收
+## 4. 验收
 
 ```bash
 curl -s http://127.0.0.1:7788/health | grep '"ok":true'
@@ -61,24 +80,25 @@ curl -s "http://127.0.0.1:7797/seg?i=0&wait=5000"
 curl -i -H "Range: bytes=0-1023" "http://127.0.0.1:7797/audio/_fallback.mp3" | head -5
 ```
 
-前两条都要看到 `ok:true`，第三条要有 `total`，第四条应返回 `200` 或 `202`（不是 `500`），最后一条应见 `206` 或 `404`（不是 `500`）。
-如果启用了 `SERVER_TOKEN`，curl 要加 `-H "X-Demo-Token: <你设的值>"`。
+前两条都要看到 `ok:true`，第三条要有 `total`，第四条应返回 `200` 或 `202`（不是 `500`），最后一条应见 `206`（不是 `500`）。
+启用了 `SERVER_TOKEN` 的话，每条 curl 都要加 `-H "X-Demo-Token: <你设的值>"`。
 
-## 6. 告诉小程序端两件事
+## 5. 告诉小程序端两件事
 
 1. 服务地址：`http://<服务器IP>:7797`
 2. 你设的 `SERVER_TOKEN` —— 小程序端 `client/config.js` 里要填同一个值，否则所有请求返回 `401`
 
 小程序体验版不校验域名，用 IP 直连即可；**正式版需要 HTTPS + 已备案域名**，那是另一阶段的事。
 
-## 7. 出问题先看哪
+## 6. 出问题先看哪
 
 | 现象 | 查什么 |
 |---|---|
-| 7797 起不来，日志说缺 `SERVER_TOKEN` | `.env` 没填或没被读到（确认在 `server/.env`） |
+| 7797 起不来，日志说缺 `fallback.mp3` | 素材没带过来，回到第 0 步自检 |
+| 7797 起不来，日志说缺 `SERVER_TOKEN` | `.env` 没填或没被读到（确认在 `<server>/.env`） |
 | `/plan` 里段数是 0 | `episodes/timeline-1962-20min.json` 没随代码过来 |
-| `/media/dist/...` 全 404 | 素材包没解开，或解到了别的层级 |
+| `/media/dist/...` 全 404 | 素材没解开，或解到了别的层级 |
 | live 段全部合成失败 | 7788 没起、`TTS_URL` 不通、Python 缺 edge-tts |
-| 音频点了没反应 | 先看上面第 5 条的 Range 断言，iOS 必须收到 `206` |
+| 音频点了没反应 | 先看第 4 条的 Range 断言，iOS 必须收到 `206` |
 
 完整接口字段见 **`API.md`**，环境变量清单见 `.env.example`，后端自身说明见 `README.md`。
