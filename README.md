@@ -1,4 +1,12 @@
-# 时光电台 · time-radio
+# 时光留声机 · time-radio
+
+> 第十一届华为 ICT 大赛 · 创新赛 · 赛题一（基于华为云打造 AI 创新应用）
+> 队伍：radio-of-time（开发 2 人 · 视觉 1 人）｜指导教师：1 人
+> 技术栈：微信小程序 + Node.js + 华为云（迁移中）
+> 许可：MIT（见 `LICENSE`）
+>
+> 本仓库为参赛提交版本。音频素材与云凭证不入库，运行所需素材见 Releases 附件。
+> 项目曾用名「时光电台 / 时光机器」，现统一称「时光留声机」。
 
 一台会说话的收音机。微信小程序负责界面，后端把文字合成为语音、再按时间线一段段喂给小程序。
 
@@ -26,6 +34,8 @@
 | 查接口字段 | `server/API.md` |
 | 改小程序、填服务地址 | `client/README.md` |
 | 跑离线用例 | `cd client && npm test` |
+| 看下一版功能方案（家人声音 / 讲述留白 / 同期声） | `FEATURES-V2.md` |
+| 查历史决策与红线 | `DECISIONS.md` |
 
 后端本地起服务：
 
@@ -42,10 +52,18 @@ npm run sched    # 7797
 
 `dist/`、`*.mp3` 都排除了：一期节目约 11.6 MB，而且每次重新生成都会变，进版本库没有意义。
 
-**给部署同学直接拷整个 `server/` 文件夹即可**：素材已经在里面，一次拷走就齐。唯一的红线是不能用 `git clone` 代替——clone 下来的 `dist/` 和 `samples/` 是空的，7797 起不来。拷过去后自检：
+唯一的例外是 `server/samples/fallback/fallback.mp3`（64 KB）：7797 启动时强校验它，缺了直接退出，所以单独入库。
+
+**在服务器上部署，直接拷整个 `server/` 文件夹即可**：素材已经在里面，一次拷走就齐。有素材时 clone 也能跑，只拷代码时：
 
 ```bash
 cd server && ls dist/manifest.json samples/fallback/fallback.mp3
+```
+
+从 GitHub clone 下来后，`dist/` 与 `samples/` 是空的，需要从 Releases 下载 `assets.tar.gz` 解到 `server/`：
+
+```bash
+tar -xzf assets.tar.gz -C server
 ```
 
 只有在「代码与素材分开传」时，才需要素材提供方重新归集并打素材包：
