@@ -1,0 +1,14 @@
+# 统一换行符：仓库内一律 LF。
+# 起因：微信开发者工具会把 project.config.json 整体写成 CRLF，
+# 导致 git diff 出现整文件增删、评审看不出真实改动。
+* text=auto eol=lf
+
+# 二进制：不做文本转换，也不做 diff
+*.mp3 binary
+*.wav binary
+*.m4a binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ttf binary
+*.gif binary
