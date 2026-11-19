@@ -89,3 +89,7 @@ cd client && npm test
 - 人名统一用角色代号（M1 / M2 / M3），内网地址用占位地址，AppID 用 `touristappid`。
 - 密钥不进仓库：TTS 凭据从环境变量或用户目录的 `secrets.json` 读取，项目里只有空模板 `.env.example` 与 `src/.secrets.example.json`。
 - `.env`、`logs/`、`preview-qr.png`、微信开发者工具的本机配置都已排除，clone 下来需要重新设置一次。
+
+## 开发环境（协作记录）
+
+- M2 · Windows · Node v24.16.0 · VS Code 1.141.0 · 微信开发者工具 Stable
