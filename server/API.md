@@ -24,6 +24,8 @@
 | `TIMELINE` | `<server>/episodes/timeline-1962-20min.json` | 时间线文件 |
 | `PORT` | 由启动参数传入（7797 / 7788 / 7799） | 监听端口 |
 | `TTS_PYTHON` | 自动探测 `python3` / `python` | edge-tts worker 的解释器 |
+| `TTS_PROVIDER` | `tencent` | 首选引擎：`huawei` / `tencent` / `edge`；失败按 `huawei → tencent → edge` 降级 |
+| `TTS_CHAIN_BUDGET_MS` | `18000` | 整条引擎链的总预算，必须小于 7797 的 `TTS_TIMEOUT`（默认 20000） |
 | `FFMPEG` | `ffmpeg` | 素材生成与多段拼接用的 ffmpeg |
 | `SERVER_TOKEN` | 空 | 7797 对外鉴权口令，见 §3 |
 | `NODE_ENV` | 空 | 设为 `production` 时**强制要求** `SERVER_TOKEN` |
@@ -182,8 +184,8 @@
 
 ### `GET /health`
 
-`200` JSON：`{ ok, port, cache, pool, poolStats, engines: { default, tencent: { ready, voiceType, region }, edge: { ready, pool } } }`。
-`engines.default` 为当前默认引擎（`tencent` 或 `edge`）：有腾讯云密钥走腾讯云，否则回退 edge-tts。
+`200` JSON：`{ ok, port, cache, pool, poolStats, engines: { default, provider, chain, huawei: { ready, region, endpoint, property }, tencent: { ready, voiceType, region }, edge: { ready, pool } } }`。
+`engines.provider` 是配置的首选引擎，`engines.chain` 是过滤掉缺凭据引擎后的实际回退链。`engines.default` 等于 `chain[0]`。`huawei` 等新增字段为向后兼容扩展，小程序端不消费。
 
 ### `GET /tts`
 
@@ -192,7 +194,7 @@
 | `text` | 必填 | 待合成文本，trim 后不能为空 |
 | `voice` | `zh-CN-YunyangNeural` | edge 音色名 |
 | `rate` | `-10%` | 语速 |
-| `engine` | 自动 | 可指定 `tencent` / `edge` |
+| `engine` | 自动 | 可指定 `huawei` / `tencent` / `edge`；指定后仍会沿回退链降级（`edge` 无下级除外） |
 
 `200` JSON：
 

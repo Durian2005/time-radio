@@ -9,7 +9,7 @@
 | `src/gen_scheduler.js` | **7797 段落调度器**，小程序唯一对外入口 |
 | `src/tts_server.js` | 7788 TTS 合成，只被 7797 回环调用 |
 | `src/tts_pool.js` + `src/tts_worker.py` | edge-tts 常驻 worker，避免每段冷启动 890ms |
-| `src/tts_tencent.js` / `src/llm.js` / `src/config.js` | 腾讯云 TTS、LLM 文本、密钥读取 |
+| `src/tts_tencent.js` / `src/tts_huawei.js` / `src/llm.js` / `src/config.js` | 腾讯云 / 华为云 SIS TTS、LLM 文本、密钥读取 |
 | `src/media_server.js` | 7799 媒体探针，仅本地实验页用，正式部署不启动 |
 | `src/build_*.js` 等 | 素材生成、基准、本地演示脚本（离线用，不参与运行时） |
 | `dist/` `samples/` | 音频素材，**不入库、但已随整目录交付**；只有 git clone 拿代码时才需要另附素材包 |
@@ -49,6 +49,8 @@ pm2 stop all
 ## 环境变量
 
 见 `.env.example`。要点：`SERVER_TOKEN` 在 `NODE_ENV=production` 时**必填**，否则 7797 拒绝启动；`TTS_PYTHON` 留空会自动探测 `python3`；密钥本体放 `~/.config/time-machine/secrets.json`，字段格式见 `src/.secrets.example.json`，**不要放进项目目录**。
+
+`TTS_PROVIDER=huawei|tencent|edge` 决定首选引擎，默认 `tencent`，现场行为不变。选 `huawei` 时回退链是 `huawei → tencent → edge`：华为凭据缺失或调用失败都会自动落到下一级。华为凭据写在 secrets.json 的 `huawei` 段（`ak` / `sk` / `projectId`）。切默认前先跑 `node src/tts_bench.js --samples` 人工试听。`TTS_CHAIN_BUDGET_MS` 默认 18000，必须小于 7797 的 `TTS_TIMEOUT`（默认 20000）。
 
 ## 素材（整目录拷贝的话这一节可以跳过）
 
