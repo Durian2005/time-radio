@@ -29,6 +29,7 @@ const path = require('path')
 const config = require('./config')
 const { TtsPool } = require('./tts_pool')
 const tencent = require('./tts_tencent')
+const huawei = require('./tts_huawei')
 
 const PORT = parseInt(process.argv[2] || '7788', 10)
 const CACHE = path.join(__dirname, '.tts-cache')
@@ -40,6 +41,13 @@ const POOL_SIZE = parseInt(process.env.TTS_POOL_SIZE || '3', 10)
 // 2000 字 ≈ 15 个并发请求 ≈ 7 分钟音频 —— 正常稿子 70–90 字，离上限很远。
 // 这道闸不是为了限制自己人，是为了别让局域网里任何一个设备把免费额度刷穿。
 const MAX_TTS_CHARS = parseInt(process.env.TTS_MAX_CHARS || '2000', 10)
+// 整条引擎链的总预算。7797 调 7788 的超时是 20s，这里必须留出余量：
+// 否则一级引擎慢死，7797 会先判失败，腾讯、edge 连上场机会都没有。
+const CHAIN_BUDGET_MS = parseInt(process.env.TTS_CHAIN_BUDGET_MS || '18000', 10)
+// 每级引擎的重试次数。华为放在首位时只给 1 次：超时 7s 再重试一次，
+// 腾讯就只剩几秒，降级等于没发生；快速失败、把时间留给下一级更可靠。
+// 腾讯保持原有 4 次，默认路径的行为不变。
+const RETRY_BY_ENGINE = { huawei: 1, tencent: 4, edge: 2 }
 
 // Linux 上通常只有 python3，写死 'python' 会让 edge-tts 直接起不来。
 // TTS_PYTHON 显式指定优先，否则按平台探测。
@@ -62,15 +70,42 @@ function hashOf(s) {
   return crypto.createHash('sha1').update(s).digest('hex').slice(0, 16)
 }
 
+const ENGINE_ORDER = ['huawei', 'tencent', 'edge']
+
 /**
- * 选引擎。
- * 显式传 engine 就听它的；不传时看有没有腾讯云密钥——
- * 有就走腾讯云（快 3 倍），没有就退回 edge-tts（能用但慢）。
+ * 首选引擎。
+ * 显式传 engine 就听它的；否则读 TTS_PROVIDER；两者都没有时保持腾讯云优先。
+ * 默认不切华为：替换音色前必须先人工试听（AGENTS 第 4 节 A 项）。
+ */
+function preferredEngine(wanted) {
+  for (const e of [wanted, process.env.TTS_PROVIDER]) {
+    if (e === 'huawei' || e === 'tencent' || e === 'edge') return e
+  }
+  return 'tencent'
+}
+
+/** 没有凭据的云引擎直接跳过，不算一次失败、不产生重试延迟。 */
+function engineUsable(engine) {
+  if (engine === 'huawei') return huawei.hasCreds()
+  if (engine === 'tencent') return tencent.hasCreds()
+  return true
+}
+
+/**
+ * 从首选引擎往后截取回退链：
+ *   huawei  → huawei → tencent → edge
+ *   tencent → tencent → edge
+ *   edge    → edge
  * 每次请求重新读密钥文件（位置见 src/config.js），所以填完不用重启服务。
  */
+function resolveChain(wanted) {
+  const first = preferredEngine(wanted)
+  const chain = ENGINE_ORDER.slice(ENGINE_ORDER.indexOf(first)).filter(engineUsable)
+  return chain.length ? chain : ['edge']
+}
+
 function resolveEngine(wanted) {
-  if (wanted === 'edge' || wanted === 'tencent') return wanted
-  return tencent.hasCreds() ? 'tencent' : 'edge'
+  return resolveChain(wanted)[0]
 }
 
 /**
@@ -98,40 +133,104 @@ function cacheFile(engine, voice, rate, text) {
   return { key, file: path.join(CACHE, key + '.mp3') }
 }
 
+/**
+ * 给单次合成套一个总预算。tencent.synthesize 内部固定 20s 超时，
+ * 单靠它会把 7797 的 20s 顶穿，所以链上每一级都受 deadline 约束。
+ * 超时后底层请求可能还在跑，但结果会被丢弃——下一次尝试会重新发。
+ */
+function callWithDeadline(start, deadline, label) {
+  const ms = deadline - Date.now()
+  if (ms <= 0) return Promise.reject(new Error(label + ' 超出总预算 ' + CHAIN_BUDGET_MS + 'ms'))
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(label + ' 超出总预算 ' + CHAIN_BUDGET_MS + 'ms')),
+      ms
+    )
+    Promise.resolve().then(start).then(
+      r => { clearTimeout(timer); resolve(r) },
+      e => { clearTimeout(timer); reject(e) }
+    )
+  })
+}
+
+async function synthesizeHuawei(text, file) {
+  const t0 = Date.now()
+  const r = await huawei.synthesize(text, { out: file })
+  return {
+    file,
+    cached: false,
+    ms: Date.now() - t0,
+    via: 'huawei',
+    chunks: r.chunks,
+    netMs: r.netMs
+  }
+}
+
 async function synthesize(text, opts = {}) {
-  const engine = resolveEngine(opts.engine)
   const voice = opts.voice || DEFAULT_VOICE
   const rate = opts.rate || DEFAULT_RATE
-  const { key, file } = cacheFile(engine, voice, rate, text)
-
-  if (fs.existsSync(file) && fs.statSync(file).size > 0) {
-    return { file, key, cached: true, ms: 0, engine }
-  }
-
-  // 失败一次就整段没声音，对老人来说等于"机器坏了"。
-  // 腾讯云比跨境链路稳得多，但重试仍然保留——成本几乎为零。
-  const DELAYS = [200, 400, 800, 1500]
+  const chain = resolveChain(opts.engine)
+  const deadline = Date.now() + CHAIN_BUDGET_MS
   let lastErr = null
-  for (let attempt = 1; attempt <= DELAYS.length + 1; attempt++) {
-    try {
-      const r = engine === 'tencent'
-        ? await synthesizeTencent(text, file)
-        : await synthesizeEdge(text, voice, rate, file, key)
-      r.key = key
-      r.engine = engine
-      if (attempt > 1) r.retried = attempt - 1
-      return r
-    } catch (e) {
-      lastErr = e
-      // 半成品必须删掉：留着的话下一次会被 size>0 当成缓存命中，
-      // 于是"失败"变成"永久坏缓存"，比失败本身难查得多。
-      try { if (fs.existsSync(file)) fs.unlinkSync(file) } catch (e2) {}
-      // 配置类错误重试一万次也不会好，只会让人多等几秒
-      if (e.code === 'NO_CREDS' || e.code === 'BAD_ARGS') throw e
-      if (attempt <= DELAYS.length) await new Promise(r => setTimeout(r, DELAYS[attempt - 1]))
+
+  for (let idx = 0; idx < chain.length; idx++) {
+    const engine = chain[idx]
+    // 华为的 voice/rate 与 edge 不是同一套参数；把 property/speed/sampleRate
+    // 纳入缓存 key，否则试听完换了音色还会命中旧音频。
+    const hwCfg = engine === 'huawei' ? huawei.loadSecrets() : null
+    const cacheVoice = engine === 'huawei'
+      ? `${hwCfg.property}|${hwCfg.speed}|${hwCfg.sampleRate}`
+      : voice
+    const { key, file } = cacheFile(
+      engine,
+      cacheVoice,
+      engine === 'huawei' ? 'default' : rate,
+      text
+    )
+
+    if (fs.existsSync(file) && fs.statSync(file).size > 0) {
+      return { file, key, cached: true, ms: 0, engine }
+    }
+
+    const tries = RETRY_BY_ENGINE[engine] || 1
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      if (Date.now() >= deadline) break
+      try {
+        const r = await callWithDeadline(
+          () => engine === 'huawei'
+            ? synthesizeHuawei(text, file)
+            : engine === 'tencent'
+              ? synthesizeTencent(text, file)
+              : synthesizeEdge(text, voice, rate, file, key),
+          deadline,
+          engine
+        )
+        r.key = key
+        r.engine = engine
+        if (attempt > 1) r.retried = attempt - 1
+        if (idx > 0) r.fallbackFrom = chain[0]
+        return r
+      } catch (e) {
+        lastErr = e
+        // 半成品必须删掉：留着的话下一次会被 size>0 当成缓存命中，
+        // 于是"失败"变成"永久坏缓存"，比失败本身难查得多。
+        try { if (fs.existsSync(file)) fs.unlinkSync(file) } catch (e2) {}
+        // 参数错误换哪个引擎都一样；缺凭据在 resolveChain 阶段已经过滤掉了
+        if (e.code === 'BAD_ARGS') throw e
+        if (e.code === 'NO_CREDS') break
+        if (attempt < tries && Date.now() < deadline) {
+          await new Promise(r => setTimeout(r, 200 * attempt))
+        }
+      }
+    }
+
+    if (idx < chain.length - 1) {
+      console.warn(`[tts] ${engine} 失败，降级到 ${chain[idx + 1]}：` +
+        (lastErr ? lastErr.message : '未知错误'))
     }
   }
-  throw new Error((lastErr && lastErr.message || 'unknown') + `（已重试 ${DELAYS.length} 次）`)
+
+  throw lastErr || new Error('所有 TTS 引擎都不可用')
 }
 
 async function synthesizeTencent(text, file) {
@@ -241,7 +340,8 @@ async function handle(req, res, cors) {
   }
 
   if (u.pathname === '/health') {
-    const cfg = tencent.loadSecrets()
+    const tcfg = tencent.loadSecrets()
+    const hcfg = huawei.loadSecrets()
     res.writeHead(200, { ...cors, 'Content-Type': 'application/json' })
     return res.end(JSON.stringify({
       ok: true,
@@ -251,7 +351,12 @@ async function handle(req, res, cors) {
       poolStats: pool ? pool.stats() : null,
       engines: {
         default: resolveEngine(),
-        tencent: cfg ? { ready: true, voiceType: cfg.ttsVoiceType, region: cfg.region } : { ready: false },
+        provider: preferredEngine(),
+        chain: resolveChain(),
+        huawei: hcfg
+          ? { ready: true, region: hcfg.region, endpoint: hcfg.endpoint, property: hcfg.property }
+          : { ready: false },
+        tencent: tcfg ? { ready: true, voiceType: tcfg.ttsVoiceType, region: tcfg.region } : { ready: false },
         edge: { ready: true, pool: poolState }
       }
     }))
@@ -394,14 +499,17 @@ server.listen(PORT, '0.0.0.0', () => {
     console.log('            跑一次 node src/migrate_secrets.js 会顺手生成一个')
   }
 
-  const cfg = tencent.loadSecrets()
-  if (cfg) {
-    console.log(`  默认引擎  腾讯云（VoiceType ${cfg.ttsVoiceType}，${cfg.region}）`)
-    console.log('            想临时退回 edge：请求里加 &engine=edge')
-  } else {
-    console.log('  默认引擎  edge-tts（没找到腾讯云密钥）')
-    console.log('            填 secrets.json 的 tencent.secretId / secretKey 后无需重启即可切换')
-  }
+  const chain = resolveChain()
+  const hcfg = huawei.loadSecrets()
+  const tcfg = tencent.loadSecrets()
+  console.log('  默认引擎  ' + chain[0] + '（回退链 ' + chain.join(' → ') + '）')
+  console.log('  华为云    ' + (hcfg
+    ? `已配置（${hcfg.region} / ${hcfg.endpoint} / ${hcfg.property}）`
+    : '未配置（secrets.json 里加 huawei 段）'))
+  console.log('  腾讯云    ' + (tcfg
+    ? `已配置（VoiceType ${tcfg.ttsVoiceType}，${tcfg.region}）`
+    : '未配置'))
+  console.log('            想临时换引擎：请求里加 &engine=huawei / tencent / edge')
 
   // 池子在后台起，不挡服务可用：起好之前请求走 spawn，起好之后自动切池
   poolState = 'starting'
