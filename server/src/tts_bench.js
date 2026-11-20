@@ -2,27 +2,34 @@
 /**
  * TTS 引擎与音色对比
  * ------------------
- * 三件事一起做，省得来回切：
- *   1. 同一段文本，edge-tts 与腾讯云的延迟对比（含首包口径）
+ * 四件事一起做，省得来回切：
+ *   1. 同一段文本，华为云 / 腾讯云 / edge-tts 的延迟对比（p50 / p95）
  *   2. 多个候选音色各生成一条样音，供人耳挑选（这是 M1 的决定，不是技术决定）
- *   3. 生成结果落在 samples/voices/，可直接连着听
+ *   3. 三引擎同句样音落盘，替换默认引擎前必须先听
+ *   4. 生成结果落在 samples/voices/，可直接连着听
  *
  * 用法
- *   node src/tts_bench.js                # 只做延迟对比
- *   node src/tts_bench.js --voices       # 延迟对比 + 全部候选音色样音
+ *   node src/tts_bench.js                # 只做延迟对比（默认每组 5 次）
+ *   node src/tts_bench.js --rounds=10    # 加大样本量，p95 更有意义
+ *   node src/tts_bench.js --samples      # 延迟对比 + 三引擎同句样音
+ *   node src/tts_bench.js --voices       # 延迟对比 + 腾讯云候选音色样音
  *   node src/tts_bench.js --voices --only=101013,101021
  */
 
+require('./load_env')
 const fs = require('fs')
 const path = require('path')
 const tencent = require('./tts_tencent')
+const huawei = require('./tts_huawei')
 
 const ROOT = path.join(__dirname, '..')
 const OUT_DIR = path.join(ROOT, 'samples', 'voices')
 
 const args = process.argv.slice(2)
 const WANT_VOICES = args.includes('--voices')
+const WANT_SAMPLES = args.includes('--samples')
 const ONLY = (args.find(a => a.startsWith('--only=')) || '').split('=')[1]
+const ROUNDS = Math.max(1, parseInt((args.find(a => a.startsWith('--rounds=')) || '').split('=')[1] || '5', 10))
 
 // 候选音色：从官方音色列表里挑的，全部属于「男声 + 播音/阅读/新闻」这一档
 const VOICES = [
@@ -62,6 +69,8 @@ async function benchOne(engine, text, tag) {
   let r
   if (engine === 'tencent') {
     r = await tencent.synthesize(text, { out })
+  } else if (engine === 'huawei') {
+    r = await huawei.synthesize(text, { out })
   } else {
     const { spawnSync } = require('child_process')
     const res = spawnSync('python', [
@@ -80,65 +89,122 @@ async function benchOne(engine, text, tag) {
 
 async function latencyCompare() {
   console.log('')
-  console.log('延迟对比（同一段文本，' + BENCH_TEXT.length + ' 字）')
-  console.log('-'.repeat(64))
+  console.log('延迟对比（同一段文本，' + BENCH_TEXT.length + ' 字，每组 ' + ROUNDS + ' 次）')
+  console.log('-'.repeat(72))
   console.log('  文本：' + BENCH_TEXT.slice(0, 28) + '…')
 
-  const cfg = tencent.loadSecrets()
-  if (!cfg) {
+  const defs = [
+    { key: 'huawei', name: '华为云', ready: huawei.hasCreds(), why: '没有华为云凭据' },
+    { key: 'tencent', name: '腾讯云', ready: tencent.hasCreds(), why: '没有腾讯云凭据' },
+    { key: 'edge', name: 'edge-tts', ready: true, why: '' }
+  ]
+
+  const results = {}
+  for (const d of defs) {
+    if (!d.ready) {
+      console.log('  ' + d.name.padEnd(10) + 'SKIP（' + d.why + '）')
+      continue
+    }
+    results[d.key] = []
     console.log('')
-    console.log('  ✗ 没有腾讯云密钥，跳过腾讯云那一组。')
-    console.log('    先跑 node src/migrate_secrets.js，再把 secretId / secretKey 写进用户目录的 secrets.json。')
-    return
-  }
-  console.log('  腾讯云：VoiceType ' + cfg.ttsVoiceType + '，' + cfg.sampleRate + 'Hz，语速 ' + cfg.speechRate)
-  console.log('')
-
-  const N = 3
-  const results = { edge: [], tencent: [] }
-
-  for (let i = 0; i < N; i++) {
-    // 加序号避免命中缓存——每次都真的合成，否则量到的是 0ms
-    const text = BENCH_TEXT + '（第' + (i + 1) + '次）'
-
-    try {
-      const t = await benchOne('tencent', text, 'tencent')
-      results.tencent.push(t.ms)
-      console.log('  腾讯云 第 ' + (i + 1) + ' 次  ' + fmtMs(t.ms) +
-        (t.chunks ? '  ' + t.chunks + ' 段' : '') + '  ' + (t.bytes / 1024).toFixed(0) + 'KB')
-    } catch (e) {
-      console.log('  腾讯云 第 ' + (i + 1) + ' 次  失败：' + e.message)
-    }
-
-    try {
-      const t = await benchOne('edge', text, 'edge')
-      results.edge.push(t.ms)
-      console.log('  edge    第 ' + (i + 1) + ' 次  ' + fmtMs(t.ms) +
-        '  ' + (t.bytes / 1024).toFixed(0) + 'KB')
-    } catch (e) {
-      console.log('  edge    第 ' + (i + 1) + ' 次  失败：' + e.message)
+    for (let i = 0; i < ROUNDS; i++) {
+      // 加序号避免命中缓存——每次都真的合成，否则量到的是 0ms
+      const text = BENCH_TEXT + '（第' + (i + 1) + '次）'
+      try {
+        const t = await benchOne(d.key, text)
+        results[d.key].push(t.ms)
+        console.log('  ' + d.name.padEnd(10) + '第 ' + String(i + 1).padStart(2) + ' 次  ' +
+          fmtMs(t.ms) + (t.chunks ? '  ' + t.chunks + ' 段' : '') +
+          '  ' + (t.bytes / 1024).toFixed(0) + 'KB')
+      } catch (e) {
+        console.log('  ' + d.name.padEnd(10) + '第 ' + String(i + 1).padStart(2) + ' 次  失败：' + e.message)
+      }
     }
   }
 
   console.log('')
-  console.log('-'.repeat(64))
+  console.log('-'.repeat(72))
   const row = (name, arr) => {
-    if (!arr.length) return console.log('  ' + name.padEnd(10) + '无有效数据')
+    if (!arr || !arr.length) return console.log('  ' + name.padEnd(10) + '无有效数据')
     console.log('  ' + name.padEnd(10) +
       'p50 ' + fmtMs(pct(arr, 50)) +
+      '   p95 ' + fmtMs(pct(arr, 95)) +
       '   max ' + fmtMs(Math.max(...arr)) +
-      '   平均 ' + fmtMs(arr.reduce((a, b) => a + b, 0) / arr.length))
+      '   平均 ' + fmtMs(arr.reduce((a, b) => a + b, 0) / arr.length) +
+      '   成功 ' + arr.length + '/' + ROUNDS)
   }
-  row('腾讯云', results.tencent)
-  row('edge-tts', results.edge)
+  for (const d of defs) row(d.name, results[d.key])
 
-  if (results.tencent.length && results.edge.length) {
-    const a = pct(results.tencent, 50)
-    const b = pct(results.edge, 50)
-    console.log('')
-    console.log('  腾讯云比 edge 快 ' + (b / a).toFixed(1) + ' 倍（按 p50）')
+  const pairs = [
+    ['华为云', '腾讯云', results.huawei, results.tencent],
+    ['腾讯云', 'edge-tts', results.tencent, results.edge],
+    ['华为云', 'edge-tts', results.huawei, results.edge]
+  ]
+  for (const [aName, bName, a, b] of pairs) {
+    if (a && b && a.length && b.length) {
+      const pa = pct(a, 50)
+      const pb = pct(b, 50)
+      const faster = pa <= pb ? aName : bName
+      const ratio = Math.max(pa, pb) / Math.max(1, Math.min(pa, pb))
+      console.log('')
+      console.log('  ' + faster + ' 更快 ' + ratio.toFixed(1) + ' 倍（按 p50）')
+
+    }
   }
-  console.log('-'.repeat(64))
+  console.log('-'.repeat(72))
+}
+
+async function engineSamples() {
+  fs.mkdirSync(OUT_DIR, { recursive: true })
+  console.log('')
+  console.log('三引擎同句样音（文本 ' + VOICE_TEXT.length + ' 字）')
+  console.log('-'.repeat(72))
+
+  const list = [
+    { key: 'huawei', name: '华为云', ready: huawei.hasCreds(), why: '没有华为云凭据' },
+    { key: 'tencent', name: '腾讯云', ready: tencent.hasCreds(), why: '没有腾讯云凭据' },
+    { key: 'edge', name: 'edge-tts', ready: true, why: '' }
+  ]
+  const made = []
+
+  for (const d of list) {
+    if (!d.ready) {
+      console.log('  ' + d.name.padEnd(10) + 'SKIP（' + d.why + '）')
+      continue
+    }
+    const out = path.join(OUT_DIR, 'compare-' + d.key + '.mp3')
+    try {
+      const t0 = Date.now()
+      if (d.key === 'huawei') {
+        await huawei.synthesize(VOICE_TEXT, { out })
+      } else if (d.key === 'tencent') {
+        await tencent.synthesize(VOICE_TEXT, { out })
+      } else {
+        const { spawnSync } = require('child_process')
+        const res = spawnSync('python', [
+          '-m', 'edge_tts',
+          '--text', VOICE_TEXT,
+          '--voice', 'zh-CN-YunyangNeural',
+          '--rate=-10%',
+          '--write-media', out
+        ], { windowsHide: true, timeout: 120000 })
+        if (res.status !== 0) throw new Error('edge-tts 失败')
+      }
+      const kb = (fs.statSync(out).size / 1024).toFixed(0)
+      console.log('  ' + d.name.padEnd(10) + 'OK  ' + kb.padStart(4) + 'KB  ' +
+        fmtMs(Date.now() - t0) + '  ' + out)
+      made.push(out)
+    } catch (e) {
+      console.log('  ' + d.name.padEnd(10) + '失败：' + e.message)
+    }
+  }
+
+  if (made.length) {
+    console.log('')
+    console.log('  连着听这几条，比较「像不像当年的广播、老人听着费不费劲」：')
+    made.forEach(f => console.log('    ' + f))
+    console.log('  听完再决定 TTS_PROVIDER 要不要切 huawei。')
+  }
 }
 
 async function voiceSamples() {
@@ -187,9 +253,12 @@ async function voiceSamples() {
   console.log('')
   console.log('TTS 对比工具')
   console.log('  ffmpeg   ' + (tencent.hasFfmpeg() ? '已找到（多段会无损拼接）' : '未找到（多段退化为字节拼接）'))
-  console.log('  密钥     ' + (tencent.hasCreds() ? '已配置' : '未配置'))
+  console.log('  华为云   ' + (huawei.hasCreds() ? '已配置' : '未配置'))
+  console.log('  腾讯云   ' + (tencent.hasCreds() ? '已配置' : '未配置'))
+  console.log('  edge     ' + '可用（需要 Python 3 + edge-tts）')
 
   await latencyCompare()
+  if (WANT_SAMPLES) await engineSamples()
   if (WANT_VOICES) await voiceSamples()
 
   console.log('')
