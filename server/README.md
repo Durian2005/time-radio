@@ -21,7 +21,7 @@
 
 ## 依赖关系
 
-- **Node.js ≥ 18**，无 npm 第三方依赖，不用 `npm install`。
+- **Node.js ≥ 18**。只有接 RDS / Redis 时才需要两个第三方依赖（`mysql2` / `ioredis`，版本已写死在 `package.json`），此时执行 `npm install`。**不装也能跑**：两层都会检测到依赖缺失并自动降级。
 - **Python 3 + edge-tts**：`pip install -r requirements.txt`。有腾讯云密钥时会优先走腾讯云 TTS，此时 Python 可以不要。
 - **ffmpeg**（可选）：多段无损拼接与素材生成用；不装会退化为字节拼接，服务仍能跑。
 - 7788 与 7797 共用 `src/.tts-cache/`，**必须放在同一台机器、同一个 `server/` 目录**。
@@ -51,6 +51,21 @@ pm2 stop all
 见 `.env.example`。要点：`SERVER_TOKEN` 在 `NODE_ENV=production` 时**必填**，否则 7797 拒绝启动；`TTS_PYTHON` 留空会自动探测 `python3`；密钥本体放 `~/.config/time-machine/secrets.json`，字段格式见 `src/.secrets.example.json`，**不要放进项目目录**。
 
 `TTS_PROVIDER=huawei|tencent|edge` 决定首选引擎，默认 `tencent`，现场行为不变。选 `huawei` 时回退链是 `huawei → tencent → edge`：华为凭据缺失或调用失败都会自动落到下一级。华为凭据写在 secrets.json 的 `huawei` 段（`ak` / `sk` / `projectId`）。切默认前先跑 `node src/tts_bench.js --samples` 人工试听。`TTS_CHAIN_BUDGET_MS` 默认 18000，必须小于 7797 的 `TTS_TIMEOUT`（默认 20000）。
+
+接 RDS / Redis 时另有 `MYSQL_*` / `REDIS_*` 非敏感项（见 `.env.example`），账号密码仍只放 secrets.json 的 `rds` / `redis` 段。
+
+## RDS / Redis（可选，用于赛题一的华为云服务关联）
+
+- **Redis**：合成结果缓存。key 与本地 `.tts-cache` 完全一致（`sha1(engine|voice|rate|text)`），前缀 `tts:v1:`；命中即跳过合成，并把音频写回本地文件，`/cache/<key>.mp3` 仍可取。
+- **RDS(MySQL)**：只存元数据。一期一行 `episodes`，每段一行 `segments`（段序、时长、引擎、是否缓存命中、合成耗时）。
+
+建表（可重复执行）：
+
+```bash
+mysql -h <host> -u <user> -p < sql/schema.sql
+```
+
+**连不上就降级**：Redis 一律当 miss（走本地缓存 + 真实合成），RDS 直接不写，7797 / 7788 都能正常启动并播完 16 段。两层都只在首次失败时打一条日志，之后每 30 秒才重试一次，不会刷屏。
 
 ## 素材（整目录拷贝的话这一节可以跳过）
 

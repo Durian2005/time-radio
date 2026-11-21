@@ -51,6 +51,7 @@ const os = require('os')
 const path = require('path')
 require('./load_env')
 const llm = require('./llm')
+const db = require('./db_rds')
 
 const ROOT = path.resolve(__dirname, '..')
 const PORT = parseInt(process.argv[2] || process.env.PORT || '7797', 10)
@@ -73,6 +74,8 @@ if (!fs.existsSync(TIMELINE)) {
 
 const timeline = JSON.parse(fs.readFileSync(TIMELINE, 'utf8'))
 const LIVE_EST = timeline.liveDurEstimate || 70
+// 期次年份优先从时间线 id（如 "1962-20min"）里取；取不到写 0，不猜。
+const PLAN_YEAR = parseInt((String(timeline.id || '').match(/\d{4}/) || [])[0] || '0', 10)
 
 // ---------------------------------------------------------------------------
 // 状态
@@ -94,6 +97,9 @@ let stats = { ttsOk: 0, ttsFail: 0, fallbackUsed: 0 }
 // 对不上说明这期间又有人按了「重新生成」，这份结果属于已经被丢弃的那一版，
 // 直接扔掉。否则连点两次 /reset 会让新的一版在文本还没到时就被标成 ready。
 let planGen = 0
+// RDS 期次 id。每次规划成功开一期；异步回来先比 seq，过期的那一期直接丢弃。
+let episodeId = null
+let episodeSeq = 0
 
 function log(kind, msg) {
   const d = new Date()
@@ -128,6 +134,44 @@ function estimateTotal() {
 }
 
 // ---------------------------------------------------------------------------
+// RDS：一期一行 episodes + 每段一行 segments。
+// 只存元数据，任何失败都不影响播出（db_rds 内部已降级为 no-op）。
+// ---------------------------------------------------------------------------
+function openEpisode(gen) {
+  const seq = ++episodeSeq
+  db.startEpisode({
+    planNo: gen,
+    year: PLAN_YEAR,
+    provider: plan.provider,
+    totalSegments: plan.total,
+    totalDur: Math.round(estimateTotal())
+  })
+    .then(id => {
+      if (seq !== episodeSeq) return
+      episodeId = id
+      if (!id) return
+      for (const it of plan.items) {
+        db.upsertSegment(id, {
+          idx: it.i,
+          type: it.type,
+          name: it.name,
+          chars: it.chars || 0,
+          dur: it.dur || 0,
+          // 用段上的当前状态补写：RDS 首次连接可能慢于第一段合成，
+          // 那一段的实时 upsert 会因为 episodeId 还是 null 被跳过，这里补回来。
+          engine: it.engine || '',
+          cached: !!it.cached,
+          synthMs: it.synthMs || 0,
+          tries: it.tries || 0,
+          isFallback: it.state === 'failed'
+        })
+      }
+      log('plan', `已写入 RDS 期次 #${id}（${plan.total} 段）`)
+    })
+    .catch(() => {})
+}
+
+// ---------------------------------------------------------------------------
 // 规划：archive/music 直接就绪，只对 live 槽位生成文本
 // ---------------------------------------------------------------------------
 function reset() {
@@ -140,6 +184,7 @@ function reset() {
   // 下一次明明全绿，/health 里却还写着 8 次失败。
   stats = { ttsOk: 0, ttsFail: 0, fallbackUsed: 0 }
   synthQueue = []
+  episodeId = null
 
   plan.items = timeline.items.map((it, i) => {
     if (it.type === 'live') {
@@ -191,6 +236,9 @@ function reset() {
       plan.state = 'ready'
       log('plan', `${r.texts.length} 段文本就绪 ${plan.planMs}ms（${plan.provider}）` +
         (r.note ? ' — ' + r.note : ''))
+
+      // 文本就绪后开一期：provider 与各段字数这时才齐。
+      openEpisode(gen)
 
       // 只预热「第一个 live 段」和「它后面那个」。
       // 不把 6 段全排进去：串行合成会把第一个 live 段挤到队尾，
@@ -254,9 +302,22 @@ async function pump() {
         it.dur = Math.round(size / 4000 * 10) / 10
         it.state = 'ready'
         it.err = null
+        it.engine = r.engine || ''
         stats.ttsOk++
         log('tts', `第 ${i + 1} 段（${it.name}）就绪 ${it.synthMs}ms ${it.chars}字 ` +
           `${(size / 1024).toFixed(0)}KB${r.cached ? '（缓存）' : ''}`)
+        db.upsertSegment(episodeId, {
+          idx: i,
+          type: 'live',
+          name: it.name,
+          chars: it.chars,
+          dur: it.dur,
+          engine: r.engine || '',
+          cached: !!r.cached,
+          synthMs: it.synthMs,
+          tries: it.tries,
+          isFallback: false
+        })
       } catch (e) {
         it.tries++
         if (it.tries < 2) {
@@ -270,6 +331,18 @@ async function pump() {
           stats.ttsFail++
           stats.fallbackUsed++
           log('error', `第 ${i + 1} 段合成最终失败，已切兜底：${e.message}`)
+          db.upsertSegment(episodeId, {
+            idx: i,
+            type: 'live',
+            name: it.name,
+            chars: it.chars,
+            dur: 0,
+            engine: '',
+            cached: false,
+            synthMs: 0,
+            tries: it.tries,
+            isFallback: true
+          })
         }
       }
     }
@@ -294,7 +367,7 @@ function callTts(text) {
         if (!j.url) return reject(new Error('TTS 返回里没有 url'))
         const m = /([a-f0-9]{16})\.mp3/.exec(j.url)
         if (!m) return reject(new Error('TTS 返回的 url 解析不出缓存 key：' + j.url))
-        resolve({ key: m[1], cached: j.cached, ms: j.ms })
+        resolve({ key: m[1], cached: j.cached, ms: j.ms, engine: j.engine })
       })
     })
     req.on('timeout', () => {
@@ -499,7 +572,8 @@ async function handle(req, res) {
       states: plan.items.map(x => x.type + ':' + x.state),
       queue: synthQueue.length,
       synthRunning,
-      stats
+      stats,
+      rds: db.probe()
     })
   }
 
