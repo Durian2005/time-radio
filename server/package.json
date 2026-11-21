@@ -20,5 +20,9 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "dependencies": {
+    "ioredis": "6.0.0",
+    "mysql2": "3.24.6"
   }
 }

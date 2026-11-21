@@ -38,7 +38,7 @@ ls dist/manifest.json samples/fallback/fallback.mp3 episodes/timeline-1962-20min
 | ffmpeg | 系统包管理器装 | 可选，不装会退化为字节拼接，服务仍能跑 |
 | pm2 | `npm i -g pm2` | 推荐，也可以开两个终端手动起 |
 
-没有任何 npm 第三方依赖，**不用 `npm install`**。
+需要装第三方依赖的情况只有一种：**要接 RDS / Redis**（赛题的云服务关联）。此时在 `<server>` 下执行 `npm install`（`package.json` 已写死 `mysql2` / `ioredis` 两个版本）。不接云服务就不用装，服务照常跑——两层都会自动降级。
 
 ## 2. 配置
 
@@ -59,6 +59,14 @@ cp .env.example .env
 腾讯云 TTS 是可选加速项：要用就把密钥写进服务器上的 `~/.config/time-machine/secrets.json`（字段格式见 `src/.secrets.example.json`），**不要写进项目目录，也不要提交**。不配就自动用 edge-tts。
 
 华为云 SIS 也是可选加速项，配置方式相同：在 secrets.json 里增加 `huawei` 段（`ak` / `sk` / `projectId`，区域默认 `cn-north-4`），再把 `.env` 里的 `TTS_PROVIDER` 设为 `huawei`。回退链是 `huawei → tencent → edge`，任何一级缺凭据或调用失败都会自动落到下一级。**默认仍是 `tencent`，不改现场行为**；切默认前必须先跑 `node src/tts_bench.js --samples` 人工试听。服务器时间必须同步（AK/SK 签名时间偏差超过 15 分钟会被拒绝），ECS 一般默认已开 NTP。
+
+接 RDS / Redis（可选，赛题一的云服务关联）时，再到 `.env` 里填 `MYSQL_HOST` / `MYSQL_PORT` / `MYSQL_USER` / `MYSQL_DATABASE`、`REDIS_HOST` / `REDIS_PORT` / `REDIS_DB`，账号密码写进 secrets.json 的 `rds` / `redis` 段（字段见 `src/.secrets.example.json`）。然后建表一次：
+
+```bash
+mysql -h <host> -u <user> -p < sql/schema.sql
+```
+
+建表脚本可重复执行。**没有这两项时不要紧**：Redis 当 miss、RDS 不写，播出与合成都不受影响，只是答辩时少了云服务证据。
 
 ## 3. 启动
 

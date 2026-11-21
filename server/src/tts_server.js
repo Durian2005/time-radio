@@ -30,6 +30,7 @@ const config = require('./config')
 const { TtsPool } = require('./tts_pool')
 const tencent = require('./tts_tencent')
 const huawei = require('./tts_huawei')
+const redisCache = require('./cache_redis')
 
 const PORT = parseInt(process.argv[2] || '7788', 10)
 const CACHE = path.join(__dirname, '.tts-cache')
@@ -192,6 +193,19 @@ async function synthesize(text, opts = {}) {
       return { file, key, cached: true, ms: 0, engine }
     }
 
+    // Redis 命中：先把音频落回本地，再返回。
+    // 必须落盘 —— /cache/<key>.mp3 是从 CACHE 目录读文件的，只回 key 不给文件就是 404。
+    const shared = await redisCache.get(key)
+    if (shared && shared.length > 0) {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true })
+        fs.writeFileSync(file, shared)
+        return { file, key, cached: true, ms: 0, engine, via: 'redis' }
+      } catch (e) {
+        console.warn('[tts] Redis 命中但写本地失败，继续真实合成：' + e.message)
+      }
+    }
+
     const tries = RETRY_BY_ENGINE[engine] || 1
     for (let attempt = 1; attempt <= tries; attempt++) {
       if (Date.now() >= deadline) break
@@ -207,6 +221,13 @@ async function synthesize(text, opts = {}) {
         )
         r.key = key
         r.engine = engine
+        // 写回 Redis。失败不影响本次结果（cache_redis 内部已降级为本地缓存）。
+        // 等它写完再返回：多几毫秒，换来「第二轮测全命中」这件事可复现。
+        try {
+          if (fs.existsSync(file) && fs.statSync(file).size > 0) {
+            await redisCache.set(key, fs.readFileSync(file))
+          }
+        } catch (e) {}
         if (attempt > 1) r.retried = attempt - 1
         if (idx > 0) r.fallbackFrom = chain[0]
         return r
@@ -358,7 +379,8 @@ async function handle(req, res, cors) {
           : { ready: false },
         tencent: tcfg ? { ready: true, voiceType: tcfg.ttsVoiceType, region: tcfg.region } : { ready: false },
         edge: { ready: true, pool: poolState }
-      }
+      },
+      redis: redisCache.probe()
     }))
   }
 
