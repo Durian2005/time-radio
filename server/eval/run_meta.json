@@ -1,0 +1,16 @@
+{
+  "generated_at": "2026-11-21T02:24:47.159Z",
+  "seed": 20261121,
+  "node": "v24.19.0",
+  "server_version": "0.1.0",
+  "timeline": "episodes\\timeline-1962-20min.json",
+  "timeline_id": "1962-20min",
+  "timeline_sha1": "d812d5ca4c3db5585b6c6caa8235babab2619303",
+  "year": 1962,
+  "live_n": 8,
+  "live_dur_estimate": 58,
+  "rounds": 3,
+  "llm_provider": "mock",
+  "playback_input": "",
+  "baseline_input": ""
+}
