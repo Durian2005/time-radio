@@ -34,18 +34,20 @@ const PYTHON = process.env.TTS_PYTHON || (process.platform === 'win32' ? 'python
 const SR = '44100'
 const BR = '96k'
 
+// 2026-11-21 P0（FEATURES-V2 §6）：压缩 3.5→2、软削波 0.85→0.92、
+// 颤音 0.12→0.05、响度 -16→-14 LUFS。目标是让老人听清，代价是年代感略淡。
 const AGED_CHAIN =
   '[0:a]aformat=channel_layouts=mono,' +
   'highpass=f=300,lowpass=f=3400,' +
   'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
-  'acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80,' +
-  'asoftclip=type=tanh:threshold=0.85,' +
-  'tremolo=f=0.35:d=0.12[voice];' +
+  'acompressor=threshold=-20dB:ratio=2:attack=5:release=80,' +
+  'asoftclip=type=tanh:threshold=0.92,' +
+  'tremolo=f=0.35:d=0.05[voice];' +
   'anoisesrc=color=pink:amplitude=0.0035:sample_rate=44100[nz];' +
   '[voice][nz]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,' +
-  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+  'loudnorm=I=-14:TP=-1.5:LRA=11[out]'
 
-const DRY_CHAIN = '[0:a]aformat=channel_layouts=mono,loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+const DRY_CHAIN = '[0:a]aformat=channel_layouts=mono,loudnorm=I=-14:TP=-1.5:LRA=11[out]'
 
 // 段首「换台噪声」：把 BAM 起播那 350–430ms 的空档，改性质成「收音机在换台」
 // 详见 src/trans_noise.js 与 README 第十三节
@@ -58,7 +60,7 @@ function transChain(ms) {
     `afade=t=in:st=0:d=0.03,afade=t=out:st=${fadeOutAt}:d=0.06,`,
     `atrim=0:${sec.toFixed(3)},aformat=sample_rates=44100:channel_layouts=mono[nz];`,
     '[0:a]aformat=sample_rates=44100:channel_layouts=mono,afade=t=in:st=0:d=0.12[voice];',
-    '[nz][voice]concat=n=2:v=0:a=1,loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+    '[nz][voice]concat=n=2:v=0:a=1,loudnorm=I=-14:TP=-1.5:LRA=11[out]'
   ].join('')
 }
 
