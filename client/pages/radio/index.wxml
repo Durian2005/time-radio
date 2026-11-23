@@ -296,11 +296,19 @@
   <view class="pair-mask" wx:if="{{showPair}}" bindtap="onClosePair"></view>
   <view class="pair" wx:if="{{showPair}}">
     <view class="pair-x" bindtap="onClosePair"><text>✕</text></view>
-    <text class="pair-t">先对一下频率</text>
-    <text class="pair-d">手机上要填电脑的内网地址，形如 http://10.20.0.1:7797</text>
-    <input class="pair-in" value="{{hostDraft}}" bindinput="onHostInput" placeholder="http://10.20.0.1:7797" confirm-type="done" bindconfirm="onPair" />
-    <view class="pair-btn" bindtap="onPair">对 频</view>
-    <text class="pair-warn" wx:if="{{hostWarn}}">{{hostWarn}}</text>
+    <block wx:if="{{pairStage === 'code'}}">
+      <text class="pair-t">家庭码</text>
+      <text class="pair-code">{{familyCode}}</text>
+      <text class="pair-d">家人用这个码加入。只在第一次对频时出现。</text>
+      <view class="pair-btn" bindtap="onPairDone">好 了</view>
+    </block>
+    <block wx:else>
+      <text class="pair-t">先对一下频率</text>
+      <text class="pair-d">手机上要填电脑的内网地址，形如 http://10.20.0.1:7797</text>
+      <input class="pair-in" value="{{hostDraft}}" bindinput="onHostInput" placeholder="http://10.20.0.1:7797" confirm-type="done" bindconfirm="onPair" />
+      <view class="pair-btn" bindtap="onPair">对 频</view>
+      <text class="pair-warn" wx:if="{{hostWarn}}">{{hostWarn}}</text>
+    </block>
   </view>
 
 </view>

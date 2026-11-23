@@ -24,4 +24,24 @@ function join(host, path) {
   return String(host || '').replace(/\/+$/, '') + path
 }
 
-module.exports = { req, join }
+/**
+ * POST：目前只有 /events 与 /memory 用。
+ * body 交给 wx.request 序列化，Content-Type 必须显式声明，否则服务端读不到 JSON。
+ */
+function post(url, body, timeout) {
+  const header = { 'Content-Type': 'application/json' }
+  if (SERVER_TOKEN) header['X-Demo-Token'] = SERVER_TOKEN
+  return new Promise((resolve, reject) => {
+    wx.request({
+      url,
+      method: 'POST',
+      data: body || {},
+      header,
+      timeout: timeout || 15000,
+      success: resolve,
+      fail: reject
+    })
+  })
+}
+
+module.exports = { req, post, join }
