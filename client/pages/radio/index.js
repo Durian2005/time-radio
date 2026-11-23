@@ -11,6 +11,8 @@
 // 隐藏入口：长按频率窗上的铜牌 3 秒 → pages/live（原来那页调试表格）
 
 const { req, sleep, createSegmentClient } = require('../common/player.js')
+const { post } = require('../../api.js')
+const { createEventQueue } = require('../common/events.js')
 const { STORE_HOST, DEFAULT_HOST, API } = require('../../config.js')
 
 const STORE_RESUME = 'tm_radio_resume_v1'
@@ -85,7 +87,11 @@ Page({
     tuneIdx: 0,
     tuneVal: [13],
     tuneYear: '1962',
-    tuneOk: true
+    tuneOk: true,
+
+    // 配对面板两态：input（填地址）→ code（显示家庭码）
+    pairStage: 'input',
+    familyCode: ''
   },
 
   onLoad() {
@@ -134,6 +140,10 @@ Page({
     })
     this.bindEvents()
     this.restoreResume()
+
+    // 旁路事件流：失败静默，不影响播放（见 pages/common/events.js）
+    this.events = createEventQueue({ getHost: () => this.data.host })
+
   },
 
   onShow() {
@@ -150,9 +160,15 @@ Page({
     }
   },
 
+  onHide() {
+    // 切后台/切页时尽量把攒着的事件发出去；发不出去也不影响播放
+    if (this.events) this.events.flush()
+  },
+
   onUnload() {
     this.running = false
     this.clearSteps()
+    if (this.events) this.events.stop()
     try { this.bam.stop() } catch (e) {}
   },
 
@@ -237,6 +253,7 @@ Page({
   },
   onVolStart(e) {
     this.volDragging = true
+    this.volFrom = this.data.volPct
     if (!this.volRect) this.measureVol()
     this.applyVolTouch(e)
   },
@@ -248,6 +265,12 @@ Page({
     if (!this.volDragging) return
     this.volDragging = false
     this.pushVolume(true)
+    const from = this.volFrom
+    const to = this.data.volPct
+    this.volFrom = null
+    if (this.events && typeof from === 'number' && from !== to) {
+      this.events.add(to > from ? 'volume_up' : 'volume_down', { meta: { from, to } })
+    }
   },
   applyVolTouch(e) {
     const t = e.touches && e.touches[0]
@@ -304,7 +327,9 @@ Page({
   onLockYear() {
     if (this.data.tuneOk) {
       this.setData({ stage: 'boot' })
-      this.setYear(parseInt(this.data.tuneYear, 10))
+      const y = parseInt(this.data.tuneYear, 10)
+      this.setYear(y)
+      this.saveMemory(this.data.host, y)
       return
     }
     // 落在没录的年份不是死路：点一下自己回到 1962
@@ -354,7 +379,7 @@ Page({
   // 之前写成「没配对成功就不给关」，结果点遮罩毫无反应 —— 首次打开的用户
   // 除了填地址没有第二条路，只能退出小程序。这是这次「回不去」的一半原因。
   onClosePair() {
-    this.setData({ showPair: false })
+    this.setData({ showPair: false, pairStage: 'input' })
   },
   normHost(h) {
     let v = (h || '').trim().replace(/\/+$/, '')
@@ -389,10 +414,45 @@ Page({
       return
     }
     wx.setStorageSync(STORE_HOST, h)
-    this.setData({ host: h, hostReady: true, showPair: false, hostWarn: '' })
+    this.setData({ host: h, hostReady: true, hostWarn: '' })
     this.loadPlanQuiet(h)
-    if (this.autoStart) { this.autoStart = false; this.startPlay() }
+    this.saveMemory(h)
+
+    // 从「开机」触发的配对不展示家庭码，别挡住正在等的播放
+    if (this.autoStart) {
+      this.autoStart = false
+      this.setData({ showPair: false })
+      this.startPlay()
+      return
+    }
+
+    // 首次配对才显示家庭码；取不到就按原来的行为直接关掉面板
+    const code = await this.fetchFamilyCode(h)
+    if (code) this.setData({ pairStage: 'code', familyCode: code })
+    else this.setData({ showPair: false })
   },
+
+  onPairDone() {
+    this.setData({ showPair: false, pairStage: 'input' })
+  },
+
+  async fetchFamilyCode(host) {
+    try {
+      const r = await req(host + API.familyCode, 3000)
+      if (r && r.statusCode === 200 && r.data && r.data.code) return String(r.data.code)
+    } catch (e) {}
+    return ''
+  },
+
+  // 台本记忆（F3）：这一版只落库，不参与选内容。
+  // 「地方 / 行当」等子女端做出来再写，这里只记年份。
+  async saveMemory(host, year) {
+    const y = parseInt(year != null ? year : this.data.year, 10)
+    if (!host || !y || this.memYear === y) return
+    this.memYear = y
+    try { await post(host + API.memory, { year: y, remember: true }, 3000) } catch (e) {}
+  },
+
 
   // 待机屏上把「期数 / 全长」填出来，让人知道这一期多长
   async loadPlanQuiet(host) {
@@ -626,6 +686,7 @@ Page({
   },
 
   skip(i) {
+    if (this.events) this.events.add('seg_skip', { i })
     this.skips++
     if (this.skips >= 3) { this.finish(false); return }
     if (i < this.total - 1) this.playIdx(i + 1)
@@ -646,8 +707,12 @@ Page({
       // 同一段可能被播两次：本地临时文件失效 → 重取 → 再挂 src（onError 路径），
       // 或者用户点了「上一段」再点回来。播完汇总按 rows 累加，
       // 重复 push 会让「一共播了」和「共 N 段」虚高 —— 验收看的就是这两个数。
-      if (this.playedSet[this.cur]) return
+      if (this.playedSet[this.cur]) {
+        if (this.events) this.events.add('seg_repeat', { i: this.cur })
+        return
+      }
       this.playedSet[this.cur] = true
+      if (this.events) this.events.add('seg_play', { i: this.cur })
 
       const item = this.segs.get(this.cur) || {}
       this.rows.push({
@@ -732,6 +797,9 @@ Page({
   onAskStop() { this.setData({ askStop: true }) },
   onCancelStop() { this.setData({ askStop: false }) },
   onStop() {
+    if (this.events) {
+      this.events.add('session_end', { meta: { reason: 'stop', at: this.cur || 0 } })
+    }
     this.running = false
     this.volRect = null
     this.clearSteps()
@@ -787,6 +855,11 @@ Page({
     summary.push({ n: '备用节目顶替', v: fbN + ' 段' })
 
     const playedSec = openSec + newsSec + liveSec + musicSec
+    if (this.events) {
+      this.events.add('session_end', {
+        meta: { reason: 'end', played: rows.length, fallback: fbN, skips: this.skips || 0 }
+      })
+    }
     this.setData({
       stage: 'ended',
       playedCount: rows.length,

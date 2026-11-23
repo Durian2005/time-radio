@@ -1347,6 +1347,16 @@ page {
   margin-top: 12rpx;
   line-height: 1.7;
 }
+.pair-code {
+  display: block;
+  margin-top: 22rpx;
+  font-family: Menlo, Consolas, monospace;
+  font-size: 64rpx;
+  letter-spacing: 10rpx;
+  color: #f3dd9f;
+  text-align: center;
+  text-shadow: 0 0 18rpx rgba(243, 221, 159, .35);
+}
 .pair-in {
   margin-top: 26rpx;
   height: 92rpx;

@@ -4,7 +4,7 @@
   "private": true,
   "description": "时光机电台：微信小程序端，只依赖 server/ 的 7797 接口",
   "scripts": {
-    "test": "node tools/player_test.js && node tools/queue_logic_test.js && node tools/play_logic_test.js && node tools/radio_logic_test.js"
+    "test": "node tools/player_test.js && node tools/queue_logic_test.js && node tools/play_logic_test.js && node tools/radio_logic_test.js && node tools/events_logic_test.js"
   },
   "engines": {
     "node": ">=18"

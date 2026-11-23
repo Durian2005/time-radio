@@ -18,7 +18,10 @@ const API = {
   seg: '/seg',
   ensure: '/ensure',
   audio: '/audio/',
-  mediaDist: '/media/dist/'
+  mediaDist: '/media/dist/',
+  familyCode: '/family/code',
+  memory: '/memory',
+  events: '/events'
 }
 
 module.exports = { STORE_HOST, DEFAULT_HOST, SERVER_TOKEN, API }
