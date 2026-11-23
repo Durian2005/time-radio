@@ -52,36 +52,38 @@ if (!FFMPEG) {
 }
 
 // ---------- 滤镜链 ----------
+// 2026-11-21 P0（FEATURES-V2 §6）：压缩 3.5→2、软削波 0.85→0.92、
+// 颤音 0.12→0.05、响度 -16→-14 LUFS。目标是让老人听清，代价是年代感略淡。
 const AGED_FULL =
   '[0:a]aformat=channel_layouts=mono,' +
   'highpass=f=300,lowpass=f=3400,' +
   'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
-  'acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80,' +
-  'asoftclip=type=tanh:threshold=0.85,' +
-  'tremolo=f=0.35:d=0.12[voice];' +
+  'acompressor=threshold=-20dB:ratio=2:attack=5:release=80,' +
+  'asoftclip=type=tanh:threshold=0.92,' +
+  'tremolo=f=0.35:d=0.05[voice];' +
   'anoisesrc=color=pink:amplitude=0.0035:sample_rate=44100[nz];' +
   '[voice][nz]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,' +
-  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+  'loudnorm=I=-14:TP=-1.5:LRA=11[out]'
 
 const AGED_NO_NOISE =
   '[0:a]aformat=channel_layouts=mono,' +
   'highpass=f=300,lowpass=f=3400,' +
   'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
-  'acompressor=threshold=-20dB:ratio=3.5:attack=5:release=80,' +
-  'asoftclip=type=tanh:threshold=0.85,' +
-  'tremolo=f=0.35:d=0.12,' +
-  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+  'acompressor=threshold=-20dB:ratio=2:attack=5:release=80,' +
+  'asoftclip=type=tanh:threshold=0.92,' +
+  'tremolo=f=0.35:d=0.05,' +
+  'loudnorm=I=-14:TP=-1.5:LRA=11[out]'
 
 // 老版本 ffmpeg 缺 asoftclip / tremolo 时的退路
 const AGED_FALLBACK =
   '[0:a]aformat=channel_layouts=mono,' +
   'highpass=f=300,lowpass=f=3400,' +
   'equalizer=f=1800:width_type=q:w=1.2:g=3,' +
-  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+  'loudnorm=I=-14:TP=-1.5:LRA=11[out]'
 
 const DRY =
   '[0:a]aformat=channel_layouts=mono,' +
-  'loudnorm=I=-16:TP=-1.5:LRA=11[out]'
+  'loudnorm=I=-14:TP=-1.5:LRA=11[out]'
 
 // ---------- 参数 ----------
 const argv = process.argv.slice(2)
@@ -189,4 +191,4 @@ if (!dryOnly) {
   report('年代腔', agedOut)
 }
 
-console.log('\n完成。两条音轨响度已对齐（-16 LUFS），可以直接 A/B 盲测。\n')
+console.log('\n完成。两条音轨响度已对齐（-14 LUFS），可以直接 A/B 盲测。\n')
