@@ -67,6 +67,18 @@ mysql -h <host> -u <user> -p < sql/schema.sql
 
 **连不上就降级**：Redis 一律当 miss（走本地缓存 + 真实合成），RDS 直接不写，7797 / 7788 都能正常启动并播完 16 段。两层都只在首次失败时打一条日志，之后每 30 秒才重试一次，不会刷屏。
 
+## 本地数据（F1 家庭码 / F3 台本记忆 / P5 事件流）
+
+| 文件 | 内容 |
+|---|---|
+| `data/families.json` | 6 位家庭码，首次访问生成，之后不变 |
+| `data/memory.json` | 台本记忆三字段 + `remember` 开关 |
+| `data/events-YYYY-MM-DD.jsonl` | 被动事件流，按天切 |
+
+`data/` 全部运行时生成、已 gitignore，不进版本库。接口见 `API.md` §1 的 `/family/code`、`/memory`、`/events`。
+
+**本版只落库，不参与内容选择**：`/memory` 记了年份，但 `gen_scheduler` 还没有按记忆选内容的逻辑。别在答辩里说「已经能按画像推荐」。
+
 ## 素材（整目录拷贝的话这一节可以跳过）
 
 `dist/`、`samples/` 被 gitignore，**但已经在这个目录里**。只要对方是文件系统层面拷贝整个 `server/`（U 盘 / 压缩包 / scp），素材就一起过去了，不用再做任何事。放到服务器后自检：

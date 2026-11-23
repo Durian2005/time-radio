@@ -38,6 +38,7 @@
 | `samples/fallback/fallback.mp3` | live 合成失败时的兜底音频 | 否，随 `server/` 整目录交付 |
 | `episodes/` | 时间线 json 与各期台本 | json 入库，音频不入库 |
 | `src/.tts-cache/` | 运行时合成缓存，可随时清空 | 否 |
+| `data/` | 家庭码 / 台本记忆 / 事件流 | 否，运行时生成，已 gitignore |
 
 > 前两项不入库，但已随 `server/` 整目录交付；只有 `git clone` 拿代码时才需要另附素材包。缺 `samples/fallback/fallback.mp3` 时 7797 会拒绝启动。
 
@@ -169,6 +170,57 @@
 | 百分号编码非法 | `400 bad request: malformed percent-encoding` |
 | `../` 穿越 | `403 forbidden` |
 | 不存在 | `404` |
+
+### `GET /family/code`
+
+家庭码（FEATURES-V2 F1）。6 位数字，首次访问生成，之后重启不变。
+
+`200` JSON：`{ "ok": true, "code": "482917", "createdAt": "2026-11-21T…" }`
+
+| 情况 | 状态 |
+|---|---|
+| 未配置 `SERVER_TOKEN` 且来源不是本机/局域网 | `403` |
+| 同一 IP 每分钟超过 6 次 | `429` |
+
+> 这是演示级保护：家庭码是绑定凭证，生产环境必须配置 `SERVER_TOKEN`，并换成一次性邀请码 + 设备绑定。数据存 `server/data/families.json`，不入库。
+
+### `GET /memory` · `POST /memory`
+
+台本记忆三字段（FEATURES-V2 F3）。**本版只落库，不参与内容选择。**
+
+`GET` `200`：
+
+```json
+{ "ok": true, "year": 1965, "place": "", "craft": "", "remember": true, "updatedAt": "…" }
+```
+
+`POST` 请求体（字段都可选，未知字段忽略）：
+
+```json
+{ "year": 1965, "place": "南昌", "craft": "纺织", "remember": true }
+```
+
+- `year`：1949–2030 的整数，其余丢弃
+- `place` / `craft`：字符串，截断到 32 字
+- `remember`：布尔，`false` = 关闭画像
+- 上限 8 KB；非法 JSON 返回 `400`
+
+### `POST /events`
+
+被动事件流（FEATURES-V2 §4.5 / P5），按天写 `server/data/events-YYYY-MM-DD.jsonl`。
+
+请求体：
+
+```json
+{ "events": [ { "name": "seg_play", "i": 3, "ts": 1700000000000, "meta": { "from": 40 } } ] }
+```
+
+- 一次最多 50 条，单次上限 64 KB
+- `name` 只接受 `seg_play` / `seg_skip` / `seg_repeat` / `volume_up` / `volume_down` / `session_end`，其余计入 `ignored`
+- 响应 `{ "ok": true, "saved": N, "ignored": M }`
+- 同一 IP 每分钟超过 120 次 → `429`
+
+> 客户端只在真实动作处调用；未配对（host 为空）时直接丢弃，不上报。
 
 ### 通用错误
 

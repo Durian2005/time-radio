@@ -52,6 +52,7 @@ const path = require('path')
 require('./load_env')
 const llm = require('./llm')
 const db = require('./db_rds')
+const store = require('./local_store')
 
 const ROOT = path.resolve(__dirname, '..')
 const PORT = parseInt(process.argv[2] || process.env.PORT || '7797', 10)
@@ -120,6 +121,59 @@ function sendJSON(res, code, obj) {
     'Cache-Control': 'no-store'
   })
   res.end(body)
+}
+
+// 家庭码是绑定凭证，公网裸奔时不能谁都能读。
+// 规则：配置了 SERVER_TOKEN 就走上面的统一鉴权；没配置时只允许本机/局域网来取。
+function isPrivateIp(ip) {
+  const a = String(ip || '').replace(/^::ffff:/, '')
+  if (a === '127.0.0.1' || a === '::1') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\./.exec(a)
+  if (!m) return false
+  const x = +m[1]
+  const y = +m[2]
+  return x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168)
+}
+
+function clientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  return fwd || (req.socket && req.socket.remoteAddress) || ''
+}
+
+// 极简限流：防公网枚举家庭码、防事件接口被刷盘。不追求精确，够用即可。
+const rateHits = new Map()
+function allowRate(key, max, windowMs) {
+  const now = Date.now()
+  if (rateHits.size > 1000) {
+    for (const [k, v] of rateHits) if (now - v.at > windowMs) rateHits.delete(k)
+  }
+  const rec = rateHits.get(key)
+  if (!rec || now - rec.at > windowMs) {
+    rateHits.set(key, { at: now, n: 1 })
+    return true
+  }
+  if (rec.n >= max) return false
+  rec.n++
+  return true
+}
+
+// 读请求体：超过上限直接拒绝，不把大包读进内存。
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let n = 0
+    const chunks = []
+    req.on('data', c => {
+      n += c.length
+      if (n > limit) {
+        req.destroy()
+        reject(new Error('请求体太大'))
+        return
+      }
+      chunks.push(c)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
 }
 
 function fmt(sec) {
@@ -521,12 +575,18 @@ async function handle(req, res) {
   const p = u.pathname
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' })
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': '*',
+      // FEATURES-V2 §4.3：/memory 与 /events 需要 POST，其余仍是 GET/HEAD
+      'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS'
+    })
     return res.end()
   }
 
-  // 本服务只有 GET（/reset 也是 GET），别的动词没有语义，直接拒掉
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
+  // 默认只读；只有 /memory 与 /events 接受 POST（见 FEATURES-V2 §4.3）
+  const writeRoute = p === '/events' || p === '/memory'
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === 'POST' && writeRoute)) {
     res.writeHead(405, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' })
     return res.end('method not allowed')
   }
@@ -555,6 +615,9 @@ async function handle(req, res) {
       '  /ensure?i=1&ahead=4    提前备货',
       '  /audio/<key>.mp3       live 段音频（Range 已支持）',
       '  /media/dist/<file>     archive / music 素材（Range 已支持）',
+      '  /family/code           家庭码（公网需口令）',
+      '  /memory                台本记忆三字段（GET / POST）',
+      '  /events                被动事件流（POST，批量）',
       '',
       'TTS 上游：' + TTS_BASE,
       ''
@@ -575,6 +638,68 @@ async function handle(req, res) {
       stats,
       rds: db.probe()
     })
+  }
+
+  // -------------------------------------------------------------------------
+  // FEATURES-V2：家庭码 / 台本记忆 / 被动事件流
+  // -------------------------------------------------------------------------
+  if (p === '/family/code') {
+    if (!allowRate('family:' + clientIp(req), 6, 60 * 1000)) {
+      return sendJSON(res, 429, { error: '请求太频繁，稍后再试' })
+    }
+    if (!token && !isPrivateIp(clientIp(req))) {
+      return sendJSON(res, 403, {
+        error: '家庭码只在本机/局域网可取',
+        hint: '生产环境请设置 SERVER_TOKEN；未配置时公网读不到'
+      })
+    }
+    const family = store.getFamily()
+    return sendJSON(res, 200, { ok: true, code: family.code, createdAt: family.createdAt })
+  }
+
+  if (p === '/memory') {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      return sendJSON(res, 200, Object.assign({ ok: true }, store.getMemory()))
+    }
+    let raw
+    try {
+      raw = await readBody(req, 8 * 1024)
+    } catch (e) {
+      return sendJSON(res, 413, { error: '请求体太大（上限 8KB）' })
+    }
+    let body
+    try {
+      body = raw ? JSON.parse(raw) : {}
+    } catch (e) {
+      return sendJSON(res, 400, { error: 'JSON 解析失败' })
+    }
+    return sendJSON(res, 200, Object.assign({ ok: true }, store.patchMemory(body)))
+  }
+
+  if (p === '/events') {
+    if (!allowRate('events:' + clientIp(req), 120, 60 * 1000)) {
+      return sendJSON(res, 429, { error: '请求太频繁' })
+    }
+    let raw
+    try {
+      raw = await readBody(req, 64 * 1024)
+    } catch (e) {
+      return sendJSON(res, 413, { error: '请求体太大（上限 64KB）' })
+    }
+    let body
+    try {
+      body = raw ? JSON.parse(raw) : null
+    } catch (e) {
+      return sendJSON(res, 400, { error: 'JSON 解析失败' })
+    }
+    if (!body || !Array.isArray(body.events)) {
+      return sendJSON(res, 400, { error: '缺少 events 数组' })
+    }
+    if (body.events.length > 50) {
+      return sendJSON(res, 413, { error: '一次最多 50 条事件' })
+    }
+    const r = store.appendEvents(body.events)
+    return sendJSON(res, 200, { ok: true, saved: r.saved, ignored: r.ignored })
   }
 
   if (p === '/plan') {
