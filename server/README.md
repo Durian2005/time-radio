@@ -112,6 +112,15 @@ curl -s "http://127.0.0.1:7797/seg?i=0&wait=5000"
 curl -i -H "Range: bytes=0-1023" "http://127.0.0.1:7797/audio/_fallback.mp3"
 ```
 
+一条命令跑机器能验的部分（缺凭据 / 实例 / 人工输入一律写 `SKIP`，不写 `PASS`）：
+
+```bash
+npm run accept
+node src/accept.js --eip=<ECS 公网 IP>     # 部署后用，额外验公网 7797/7788
+```
+
+结果写 `eval/acceptance.md`。这份报告反映的是「跑脚本那一刻」的状态，每次跑都会变，因此不入库。
+
 ## 安全
 
 7797 拆分前是**无鉴权**监听 `0.0.0.0`，公网直曝会被刷 `/reset` 触发合成。现在 `SERVER_TOKEN` 一旦设置，所有请求都要带 `X-Demo-Token`；生产模式强制要求设置。这是演示级保护，正式上线仍需换成真正的身份认证与 HTTPS。
