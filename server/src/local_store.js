@@ -17,7 +17,8 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 
-const DATA = path.resolve(__dirname, '..', 'data')
+// 测试与部署都允许换目录；默认仍在 server/data（已 gitignore）
+const DATA = process.env.TIME_RADIO_DATA_DIR || path.resolve(__dirname, '..', 'data')
 const MEMORY_FILE = path.join(DATA, 'memory.json')
 const FAMILY_FILE = path.join(DATA, 'families.json')
 
