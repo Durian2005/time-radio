@@ -77,6 +77,8 @@ mysql -h <host> -u <user> -p < sql/schema.sql
 
 `data/` 全部运行时生成、已 gitignore，不进版本库。接口见 `API.md` §1 的 `/family/code`、`/memory`、`/events`。
 
+可用 `TIME_RADIO_DATA_DIR` 指定数据目录（默认 `server/data`）；`npm test` 会用它把数据写到临时目录，不碰真实家庭码。
+
 **本版只落库，不参与内容选择**：`/memory` 记了年份，但 `gen_scheduler` 还没有按记忆选内容的逻辑。别在答辩里说「已经能按画像推荐」。
 
 ## 素材（整目录拷贝的话这一节可以跳过）
