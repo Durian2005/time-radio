@@ -5,6 +5,7 @@
   "description": "时光机电台后端：段落调度器 7797 + TTS 7788 + 媒体探针 7799",
   "scripts": {
     "test": "node tools/local_store_test.js && node tools/cache_redis_test.js && node tools/db_rds_test.js",
+    "accept": "node src/accept.js",
     "start": "node src/start_demo.js",
     "tts": "node src/tts_server.js 7788",
     "sched": "node src/gen_scheduler.js 7797",
