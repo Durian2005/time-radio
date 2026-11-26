@@ -12,9 +12,11 @@
  *   node src/eval_metrics.js --provider=mock --delay=0 --out=eval
  *
  * 输入文件（都可选；缺了对应指标写 skipped，不写 0）
- *   eval/playback.json   真机或模拟播放记录
- *     { "source": "iPhone 16 Pro 2026-11-21", "segments": 16,
- *       "gapsMs": [111, 139, ...], "fallback": 0, "skipped": 0 }
+ *   eval/playback.json   真机或模拟播放记录，两种写法二选一：
+ *     a) 逐次：{ "source": "...", "segments": 16, "gapsMs": [111, 139, ...], "fallback": 0 }
+ *     b) 汇总：{ "source": "...", "segments": 16,
+ *               "summary": { "count": 15, "avgMs": 112, "maxMs": 140, "over200": 0 } }
+ *     汇总口径标 measured_summary，不会冒充逐次数据。
  *   eval/baseline.json   人工预审基准（M3 提供）
  *     { "version": "2026-11-21.m3", "source": "人工预审台本",
  *       "facts": [ { "id": "F1", "must_include": ["供销社", "酱油"] } ] }
@@ -151,8 +153,12 @@ if (fs.existsSync(PLAYBACK)) {
 }
 
 const GAP_THRESHOLD = 200
-if (playback && Array.isArray(playback.gapsMs) && playback.gapsMs.length) {
-  const gaps = playback.gapsMs.map(Number).filter(n => Number.isFinite(n))
+const gaps = playback && Array.isArray(playback.gapsMs)
+  ? playback.gapsMs.map(Number).filter(n => Number.isFinite(n))
+  : []
+const sum = playback && playback.summary && typeof playback.summary === 'object' ? playback.summary : null
+
+if (gaps.length) {
   const expected = playback.segments ? Number(playback.segments) - 1 : gaps.length
   if (expected !== gaps.length) {
     add('perceptible_gap_rate', '', 'ratio', 'invalid_input',
@@ -173,10 +179,37 @@ if (playback && Array.isArray(playback.gapsMs) && playback.gapsMs.length) {
         '走兜底段的段数（来自同一份播放记录）')
     }
   }
+} else if (sum && Number.isFinite(Number(sum.count)) && Number.isFinite(Number(sum.over200)) && Number(sum.count) > 0) {
+  // 汇总口径：只有当时记下的次数/均值/最大值，没有逐次数组。
+  // 不能从汇总值倒推逐次分布，所以状态单独标 measured_summary，定义里写明是汇总值。
+  const count = Number(sum.count)
+  const expected = playback.segments ? Number(playback.segments) - 1 : count
+  if (expected !== count) {
+    add('perceptible_gap_rate', '', 'ratio', 'invalid_input',
+      '可感知停顿占比 = gap>' + GAP_THRESHOLD + 'ms 的次数 / 换段次数',
+      'playback.segments=' + playback.segments + ' 但 summary.count=' + count + '，输入不自洽')
+  } else {
+    const bad = Number(sum.over200)
+    const src = '来源：' + (playback.source || path.relative(ROOT, PLAYBACK))
+    add('perceptible_gap_count', bad, 'count', 'measured_summary',
+      '相邻段间隙 > ' + GAP_THRESHOLD + 'ms 的次数（真机汇总值，非逐次数据）', src)
+    add('perceptible_gap_rate', Math.round((bad / count) * 1000) / 1000, 'ratio', 'measured_summary',
+      '可感知停顿占比 = 上述次数 / 换段次数（汇总口径）')
+    if (Number.isFinite(Number(sum.maxMs))) {
+      add('gap_max_ms', Number(sum.maxMs), 'ms', 'measured_summary', '最大换段间隙（汇总值）')
+    }
+    if (Number.isFinite(Number(sum.avgMs))) {
+      add('gap_avg_ms', Math.round(Number(sum.avgMs)), 'ms', 'measured_summary', '平均换段间隙（汇总值）')
+    }
+    if (playback.fallback != null) {
+      add('fallback_segments', Number(playback.fallback), 'count', 'measured_summary',
+        '走兜底段的段数（来自同一份播放记录）')
+    }
+  }
 } else {
   add('perceptible_gap_rate', '', 'ratio', 'skipped',
     '可感知停顿占比 = gap>' + GAP_THRESHOLD + 'ms 的次数 / 换段次数',
-    '缺少 ' + path.relative(ROOT, PLAYBACK) + '。不写 0：没有播放记录不等于没有停顿')
+    '缺少 ' + path.relative(ROOT, PLAYBACK) + '（需要 gapsMs 逐次数组或 summary 汇总）。不写 0：没有播放记录不等于没有停顿')
 }
 
 // ---------------------------------------------------------------------------
@@ -283,20 +316,26 @@ if (fs.existsSync(BASELINE)) {
   try {
     const base = JSON.parse(fs.readFileSync(BASELINE, 'utf8'))
     const facts = Array.isArray(base.facts) ? base.facts : []
-    if (!facts.length) throw new Error('facts 为空')
-    const corpus = texts.join('\n')
-    let hit = 0
-    const missRows = []
-    for (const f of facts) {
-      const words = Array.isArray(f.must_include) ? f.must_include : []
-      const ok = words.length > 0 && words.every(w => corpus.includes(w))
-      if (ok) hit++
-      else missRows.push(f.id || '?')
+    if (!facts.length) {
+      // 模板已建、内容还没填：这是「未完成」，不是「基准坏了」，所以是 skipped
+      add('fact_accuracy', '', 'ratio', 'skipped',
+        '基准事实里 must_include 关键词全部命中的条数占比',
+        '基准文件存在但 facts 为空（待 M3 填写）。不写 0')
+    } else {
+      const corpus = texts.join('\n')
+      let hit = 0
+      const missRows = []
+      for (const f of facts) {
+        const words = Array.isArray(f.must_include) ? f.must_include : []
+        const ok = words.length > 0 && words.every(w => corpus.includes(w))
+        if (ok) hit++
+        else missRows.push(f.id || '?')
+      }
+      add('fact_accuracy', Math.round((hit / facts.length) * 1000) / 1000, 'ratio', 'rule_based',
+        '基准事实里 must_include 关键词全部命中的条数占比；基准来自 ' + (base.source || 'baseline.json'),
+        missRows.length ? '未命中：' + missRows.join(', ') : '')
+      add('fact_baseline_version', base.version || 'unknown', 'text', 'rule_based', '人工预审基准的版本号')
     }
-    add('fact_accuracy', Math.round((hit / facts.length) * 1000) / 1000, 'ratio', 'rule_based',
-      '基准事实里 must_include 关键词全部命中的条数占比；基准来自 ' + (base.source || 'baseline.json'),
-      missRows.length ? '未命中：' + missRows.join(', ') : '')
-    add('fact_baseline_version', base.version || 'unknown', 'text', 'rule_based', '人工预审基准的版本号')
   } catch (e) {
     add('fact_accuracy', '', 'ratio', 'invalid_input',
       '同上', '基准文件无法使用：' + e.message)
@@ -338,6 +377,7 @@ const meta = {
   rounds: ROUNDS,
   llm_provider: last ? last.provider : '',
   playback_input: playback ? path.relative(ROOT, PLAYBACK) : '',
+  playback_mode: gaps.length ? 'gaps' : (sum ? 'summary' : ''),
   baseline_input: fs.existsSync(BASELINE) ? path.relative(ROOT, BASELINE) : ''
 }
 
@@ -352,6 +392,7 @@ writeCsv(path.join(OUT_DIR, 'rounds.csv'),
 const STATUS_NOTE = {
   design: '设计估算，不能当实测结论',
   measured: '脚本实测（含真实播放记录或真实模型）',
+  measured_summary: '真机实测的汇总值（次数/均值/最大值），不是逐次数据',
   rule_based: '规则近似，定义见右栏；不等于人工判定',
   simulated: 'mock 环境模拟，接真模型/真机后需重跑',
   skipped: '缺输入，未计算（不是 0）',
