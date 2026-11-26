@@ -1,0 +1,11 @@
+{
+  "source": "iPhone 16 Pro 真机实测，2026-10-28（PROGRESS.md V2 / R1）",
+  "segments": 16,
+  "summary": {
+    "count": 15,
+    "avgMs": 112,
+    "maxMs": 140,
+    "over200": 0
+  },
+  "_说明": "逐次 gapsMs 当时未留存，这里引用记录下来的汇总值（15 次换段、平均 112ms、最大 140ms、0 次 >200ms）。不是重新测量，也不从汇总值倒推逐次分布。"
+}

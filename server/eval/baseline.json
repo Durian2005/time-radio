@@ -1,0 +1,6 @@
+{
+  "version": "draft-2026-11-26",
+  "source": "待 M3 人工预审填写",
+  "_说明": "每条事实一个对象：{ id, must_include: [关键词...] }。facts 为空时评测标 skipped，不会算成 0。填好后重跑 node src/eval_metrics.js，fact_accuracy 才会变成 rule_based。",
+  "facts": []
+}

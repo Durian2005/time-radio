@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-26T13:04:27.338Z",
+  "generated_at": "2026-11-26T13:11:32.310Z",
   "seed": 20261121,
   "seed_applied": false,
   "node": "v24.19.0",
@@ -12,6 +12,7 @@
   "live_dur_estimate": 58,
   "rounds": 3,
   "llm_provider": "mock",
-  "playback_input": "",
-  "baseline_input": ""
+  "playback_input": "eval\\playback.json",
+  "playback_mode": "summary",
+  "baseline_input": "eval\\baseline.json"
 }
