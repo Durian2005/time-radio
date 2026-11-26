@@ -26,17 +26,22 @@ const fs = require('fs')
 const path = require('path')
 
 // ---------- 找 ffmpeg ----------
-const CANDIDATES = [
-  'E:\\ffmpeg\\bin\\ffmpeg.exe',
-  'E:\\ffmpeg\\ffmpeg.exe',
-  'ffmpeg'
-]
+// 不再写死本机盘符：优先 .env / 环境变量里的 FFMPEG，其次同目录的 ffprobe，最后 PATH。
+// 部署机与同事机器的路径不同，写死 E:\ 只会在别人那里静默失败。
+function candidates(name) {
+  const list = []
+  const env = process.env.FFMPEG || ''
+  if (env) {
+    const ext = process.platform === 'win32' ? '.exe' : ''
+    list.push(path.join(path.dirname(env), name + ext))
+    list.push(env)
+  }
+  list.push(name)
+  return list
+}
 
 function findTool(name) {
-  const list = name === 'ffmpeg'
-    ? CANDIDATES
-    : ['E:\\ffmpeg\\bin\\ffprobe.exe', 'E:\\ffmpeg\\ffprobe.exe', 'ffprobe']
-  for (const c of list) {
+  for (const c of candidates(name)) {
     try {
       const r = spawnSync(c, ['-version'], { encoding: 'utf8', timeout: 15000 })
       if (r.status === 0) return c
@@ -47,7 +52,7 @@ function findTool(name) {
 
 const FFMPEG = findTool('ffmpeg')
 if (!FFMPEG) {
-  console.error('❌ 找不到 ffmpeg。请确认已安装，或把 E:\\ffmpeg\\bin 加进 PATH。')
+  console.error('❌ 找不到 ffmpeg。请安装并把 ffmpeg 加进 PATH，或在环境变量 FFMPEG 里写完整路径。')
   process.exit(1)
 }
 
