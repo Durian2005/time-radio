@@ -323,6 +323,8 @@ writeCsv(path.join(OUT_DIR, 'mos_template.csv'),
 const meta = {
   generated_at: new Date().toISOString(),
   seed: SEED,
+  // mock 的取稿顺序由 llm.js 内部牌堆决定，seed 目前不参与抽样；接真模型后可作抽样种子
+  seed_applied: false,
   node: process.version,
   server_version: (() => {
     try { return require(path.join(ROOT, 'package.json')).version } catch (e) { return '' }
@@ -361,7 +363,7 @@ const md = []
 md.push('# 评测结果（脚本生成）')
 md.push('')
 md.push('> 本文件由 `node src/eval_metrics.js` 生成，**不要手改**。')
-md.push('> 生成时间 ' + meta.generated_at + ' ｜ seed ' + meta.seed + ' ｜ Node ' + meta.node +
+md.push('> 生成时间 ' + meta.generated_at + ' ｜ seed ' + meta.seed + '（仅记录，未参与抽样）｜ Node ' + meta.node +
   ' ｜ server ' + meta.server_version)
 md.push('> 时间线 ' + meta.timeline_id + '（sha1 `' + meta.timeline_sha1.slice(0, 12) + '`）' +
   ' ｜ provider ' + meta.llm_provider + ' ｜ live 段 ' + meta.live_n)
@@ -406,8 +408,9 @@ for (const m of metrics) {
   console.log('  ' + m.metric.padEnd(32) + String(v).padStart(8) + ' ' + m.unit.padEnd(10) + m.status)
 }
 console.log('')
-console.log('  provider=' + meta.llm_provider + '  seed=' + meta.seed +
-  '  时间线=' + meta.timeline_id + '(' + meta.timeline_sha1.slice(0, 8) + ')')}
+console.log('  provider=' + meta.llm_provider + '  seed=' + meta.seed + '（仅记录）' +
+  '  时间线=' + meta.timeline_id + '(' + meta.timeline_sha1.slice(0, 8) + ')')
+}
 
 main().catch(e => {
   console.error('评测失败：' + e.message)

@@ -1,7 +1,7 @@
 # 评测结果（脚本生成）
 
 > 本文件由 `node src/eval_metrics.js` 生成，**不要手改**。
-> 生成时间 2026-11-21T02:24:47.159Z ｜ seed 20261121 ｜ Node v24.19.0 ｜ server 0.1.0
+> 生成时间 2026-11-26T13:04:27.338Z ｜ seed 20261121（仅记录，未参与抽样）｜ Node v24.19.0 ｜ server 0.1.0
 > 时间线 1962-20min（sha1 `d812d5ca4c3d`） ｜ provider mock ｜ live 段 8
 
 | 指标 | 值 | 单位 | 状态 | 定义 | 备注 |
@@ -14,8 +14,8 @@
 | `year_consistency_rate` | — | ratio | skipped | 同上 | 本轮文本里没有出现四位年份，无法计算 |
 | `cross_segment_ngram_overlap` | 0.002 | ratio | rule_based | 同轮各段两两 4-gram Jaccard 相似度均值。越接近 0 说明各段越不重复 |  |
 | `reorder_rounds` | 3 | count | measured | 重排样本轮数 |  |
-| `reorder_changed_segments_avg` | 8 | count | simulated | 相邻两轮之间逐位置文本不同的段数均值（整期 live 段视为一次重排） |  |
-| `reorder_plan_ms_avg` | 3344 | ms | simulated | 平均规划耗时。provider=mock 时含人为 delay，不是真实模型延迟 | 当前 provider=mock；接真模型后重跑才可作为实测 |
+| `reorder_changed_segments_avg` | 7.5 | count | simulated | 相邻两轮之间逐位置文本不同的段数均值（整期 live 段视为一次重排） |  |
+| `reorder_plan_ms_avg` | 3345 | ms | simulated | 平均规划耗时。provider=mock 时含人为 delay，不是真实模型延迟 | 当前 provider=mock；接真模型后重跑才可作为实测 |
 | `fact_accuracy` | — | ratio | skipped | 基准事实里 must_include 关键词全部命中的条数占比 | 缺少 eval\baseline.json（需 M3 的人工预审基准）。不写 0 |
 | `mos` | — | score_1_5 | manual_only | 可懂度主观评分均值。脚本只产出评分表模板，不生成、不推断任何分数 |  |
 
@@ -33,9 +33,9 @@
 
 | 轮 | provider | 规划 ms | 段数 | 总字数 | 改动段数 | 与上轮重叠段数 |
 |---|---|---|---|---|---|---|
-| 1 | mock | 3344 | 8 | 1932 | — | — |
-| 2 | mock | 3346 | 8 | 2078 | 8 | 0 |
-| 3 | mock | 3341 | 8 | 1948 | 8 | 4 |
+| 1 | mock | 3341 | 8 | 1958 | — | — |
+| 2 | mock | 3342 | 8 | 2052 | 8 | 0 |
+| 3 | mock | 3352 | 8 | 1963 | 7 | 3 |
 
 ## 还缺什么
 

@@ -221,8 +221,7 @@ function probe() {
   return {
     state,
     configured: !!cfg,
-    host: cfg ? cfg.host : '',
-    port: cfg ? cfg.port : 0,
+    // 不回显 host / port：/health 可能对公网开，内网地址不该出现在响应里
     prefix: PREFIX,
     ttl: DEFAULT_TTL,
     offReason,
