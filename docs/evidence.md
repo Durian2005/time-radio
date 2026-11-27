@@ -1,0 +1,147 @@
+# 答辩证据清单
+
+> 更新：2026-11-26
+> 用途：写初赛文档、录演示视频、答辩时直接抄。
+> 原则：**每条都要能指向文件或命令**；没有脚本或真机来源的数字不写。
+
+## 一句话
+
+链路已经在 iPhone 上跑满整期；华为云接入的**代码已完成**，但**尚未在真实云实例上验收**；P0 响度目标**未达成**。
+
+---
+
+## 一、可直接引用的真机实测（2026-10-28 ~ 10-29）
+
+| 项 | 数字 | 来源 |
+|---|---|---|
+| 段数 | **16 / 16** | `PROGRESS.md` V1 / R1 |
+| 整期时长 | **21:59** | 同上 |
+| 换段间隙 | **平均 112ms / 最大 140ms / 0 次 >200ms**（15 次） | `PROGRESS.md` V2 + `server/eval/playback.json` |
+| 首段起播 | **592ms** | `PROGRESS.md` 真机表 |
+| 预取提前量 | **平均 169 秒 / 最长 279 秒** | `PROGRESS.md` 真机表 |
+| 熄屏连播 | **22 分钟、16 段首尾相接** | `PROGRESS.md` V5 / R2 |
+| 真合成耗时 | **993ms / 2303ms**（清空缓存后） | `PROGRESS.md` V6 |
+| TTS 全关兜底 | **16 / 16 段仍有声**（时长降到 14:29） | `PROGRESS.md` V3 / V4 |
+
+**引用口径（必须一起说）**：间隙是 2026-10-28 iPhone 真机的**汇总值**（15 次、均值、最大值、超阈次数），当时没有保留逐次数组。不能说成“逐次测了 15 条”。
+
+---
+
+## 二、脚本可复现的本地指标
+
+运行 `cd server && node src/eval_metrics.js`，输出 `server/eval/metrics.md`。
+
+| 指标 | 当前值 | 状态 | 能不能引用 |
+|---|---|---|---|
+| 时间线 | 16 段 / 1333 秒 / 22.2 分钟 | `design` | 只能当设计估算，不能当实测音频时长 |
+| 可感知空档率 | **0** | `measured_summary` | 可引用，注明汇总口径 |
+| 最大 / 平均间隙 | **140ms / 112ms** | `measured_summary` | 可引用，注明汇总口径 |
+| 跨段 4-gram 重叠 | **0.001** | `rule_based` | 可引用，注明是规则近似 |
+| 重排改动段数 | 8 段/轮（3 轮） | `simulated` | mock 环境，不能说成真模型效果 |
+| 事实正确率 | — | `skipped` | **不可引用**（待 M3 基准） |
+| 可懂度 MOS | — | `manual_only` | **不可引用**（待真人评分） |
+
+状态含义（与 `metrics.md` 一致）：`design` 设计估算、`measured` 实测、`measured_summary` 真机汇总、`rule_based` 规则近似、`simulated` mock 模拟、`skipped` 缺输入（不是 0）、`manual_only` 人工评分。
+
+---
+
+## 三、离线回归
+
+| 侧 | 项数 | 命令 |
+|---|---|---|
+| 服务端 | **76 项**（local_store 30 + cache_redis 17 + db_rds 29） | `cd server && npm test` |
+| 客户端 | **245 项**（player 41 / queue 50 / play 42 / radio 89 / events 23） | `cd client && npm test` |
+
+两边都是零外部服务、可离线复跑。
+
+---
+
+## 四、华为云相关：代码就绪，验收未做
+
+| 项 | 代码 | 云资源 | 验收状态 | 还缺什么 |
+|---|---|---|---|---|
+| A 华为 SIS | `tts_huawei.js` + 三级回退链（huawei → tencent → edge） | 无 AK/SK | **从未真实调用** | ak / sk / projectId |
+| B Redis | `cache_redis.js` + 7788 读写穿透 | 无实例 | **未验收** | host / port / 密码 |
+| B RDS | `db_rds.js` + 7797 写入 + `sql/schema.sql` | 无实例 | **未验收** | 连接信息 + 建表 |
+| C ECS | `ecosystem.config.js` | 无 ECS | **未部署** | ECS + 安全组只开 7797 |
+
+**可以说的**：代码已完成，缺云时自动降级；本地实测降级状态下仍播完 16/16 段。
+**不能说的**：已在华为云跑通、SIS 已接入、RDS/Redis 已验收、公网已可用。
+
+---
+
+## 五、一条命令验收
+
+```bash
+cd server
+npm run demo        # 起 7788 + 7797
+npm run accept      # 生成 eval/acceptance.md
+```
+
+当前无云状态下应得到 **PASS 7 / FAIL 0 / SKIP 7**。部署后加公网三项：
+
+```bash
+node src/accept.js --eip=<ECS 公网 IP>
+```
+
+`SKIP` 表示“缺凭据 / 实例 / 人工输入，未验证”，**不是通过**。
+
+---
+
+## 六、P0 响度：改了参数，没到 -14
+
+| 项 | 结果 |
+|---|---|
+| 压缩比 / 软削波 / 颤音 | 已按 `FEATURES-V2` §6 调整并生效 |
+| 响度目标 -16 → -14 LUFS | **未达成**；整期实测 -17.5 ~ -19.6（旧参数也在这个区间） |
+| 原因与方案 | 见 `server/eval/p0-loudness.md`（峰值因子约 21dB，`TP=-1.5` 卡住增益；`dynaudnorm` 可到 -14.9 但会压平音乐） |
+
+**不能说**“响度已达 -14”。可选方案：接受现状 / 加 dynaudnorm / 按段处理。
+
+---
+
+## 七、明确不能写进材料的
+
+- 未经真机的鸿蒙、安卓结论；
+- 任何状态为 `SKIP` 却写成“已验收”的云服务项；
+- 手填的 MOS、事实正确率；
+- “老人测试录了原始音频”（红线：只留词表与主观评分）；
+- 真名（一律 M0–M3）；
+- 把 `design` / `simulated` 的值当实测值引用。
+
+---
+
+## 八、复现命令速查
+
+```bash
+# 服务
+cd server && npm run demo
+
+# 自动验收（本地）
+cd server && npm run accept
+
+# 评测
+cd server && node src/eval_metrics.js
+
+# 离线测试
+cd server && npm test
+cd client && npm test
+
+# 整期模拟播放（六倍速，约 3.7 分钟）
+cd server && node src/sim_player.js --speed=6
+```
+
+---
+
+## 九、相关文件
+
+| 文件 | 内容 |
+|---|---|
+| `PROGRESS.md` | V1–V6 验收记录、真机实测表、历史决策 |
+| `server/eval/metrics.md` | 评测指标与状态（脚本生成） |
+| `server/eval/playback.json` | 真机播放记录（汇总口径） |
+| `server/eval/baseline.json` | 事实正确率基准模板（待 M3 填） |
+| `server/eval/p0-loudness.md` | P0 实测与三个可选方案 |
+| `server/API.md` | 前后端接口契约 |
+| `server/SERVER_HANDOFF.md` | 部署一页纸 |
+| `DECISIONS.md` | 红线与历史决策 |

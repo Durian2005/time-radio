@@ -1,4 +1,4 @@
 round,provider,plan_ms,segments,total_chars,changed_segments,overlap_segments
-1,mock,3345,8,2100,,
-2,mock,3349,8,1910,8,0
-3,mock,3343,8,1961,8,4
+1,mock,3351,8,1949,,
+2,mock,3343,8,2061,8,0
+3,mock,3351,8,2072,7,4
