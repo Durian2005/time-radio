@@ -434,7 +434,7 @@ md.push('')
 md.push('## 还缺什么')
 md.push('')
 md.push('- `fact_accuracy`：需要 M3 的人工预审基准（`eval/baseline.json`），脚本只做关键词命中比对。')
-md.push('- `perceptible_gap_rate`：需要一次真机整期播放记录（`eval/playback.json`，含 `gapsMs`）。')
+md.push('- `perceptible_gap_rate`：已有 `eval/playback.json` 的汇总口径；若要逐次分布，需补 `gapsMs` 数组。')
 md.push('- `mos`：需要真人评分表（`eval/mos_template.csv`），**不录原始人声**。')
 md.push('')
 
