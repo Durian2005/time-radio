@@ -41,7 +41,7 @@
   <!-- ② 录音 -->
   <section id="view-record" class="view" hidden>
     <h1>留一段话</h1>
-    <p class="hint">老人下次开机时，会听到「您女儿留了段话」。最长 60 秒。</p>
+    <p class="hint">老人下次开机就会听到。最长 60 秒。</p>
 
     <div class="timer" id="timer">00:00</div>
     <div class="hint" id="timer-note" hidden style="text-align:center;margin:-14px 0 18px"></div>
@@ -51,7 +51,7 @@
          探测会骗人（部分浏览器对私有网段判定不一致），而用户只看到"入口没了"。 -->
     <p class="hint" id="fallback-hint" hidden style="margin-top:18px"></p>
     <input id="file" type="file" accept="audio/*" hidden>
-    <button id="btn-file" class="link">或者从文件里选一段</button>
+    <button id="btn-file" class="link">或者选一段录音</button>
 
     <button id="btn-send" class="primary" disabled>发送</button>
     <button id="btn-preview" class="link" hidden>先听一遍</button>
@@ -61,7 +61,7 @@
   <!-- ③ 列表 -->
   <section id="view-list" class="view" hidden>
     <h1>已发的留言</h1>
-    <p class="hint">这里只显示「已送达」。老人听没听，不会告诉你——这是有意的。</p>
+    <p class="hint">只显示「已送达」。老人听没听，不会告诉你。</p>
 
     <ul id="items" class="items"></ul>
     <button id="btn-goto-record" class="primary">再录一段</button>
