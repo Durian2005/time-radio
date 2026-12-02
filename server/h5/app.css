@@ -1,0 +1,147 @@
+/* 子女端 H5（FEATURES-V2 P1）
+   子女是年轻人，所以这里可以正常做设计；但配色跟着老人端走，
+   让「同一台机器」这件事在视觉上成立。 */
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+  margin: 0;
+  background: #151312;
+  color: #f3e9d8;
+  font-family: -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  /* iOS 刘海屏：内容不要贴边 */
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+
+#app { padding: 24px 20px 40px; max-width: 520px; margin: 0 auto; }
+
+.view[hidden] { display: none; }
+
+h1 { font-size: 24px; margin: 8px 0 6px; font-weight: 600; }
+
+.hint { color: #a99a83; font-size: 14px; margin: 0 0 22px; line-height: 1.6; }
+
+.field { display: block; margin-bottom: 20px; }
+.field > span { display: block; color: #a99a83; font-size: 13px; margin-bottom: 8px; }
+
+input[type="text"], input:not([type]) {
+  width: 100%;
+  padding: 16px 14px;
+  font-size: 26px;
+  letter-spacing: 8px;
+  font-family: ui-monospace, Menlo, monospace;
+  color: #f3e9d8;
+  background: #211c18;
+  border: 1px solid #3a3129;
+  border-radius: 12px;
+  outline: none;
+  -webkit-appearance: none;
+}
+input:focus { border-color: #c8a15a; }
+input::placeholder { color: #6b6055; letter-spacing: 2px; font-size: 16px; }
+
+.roles { display: flex; gap: 10px; }
+.roles button {
+  flex: 1;
+  padding: 14px 0;
+  font-size: 16px;
+  color: #f3e9d8;
+  background: #211c18;
+  border: 1px solid #3a3129;
+  border-radius: 12px;
+  transition: border-color .15s, background .15s;
+}
+.roles button.on {
+  background: #2e2618;
+  border-color: #c8a15a;
+  color: #f0cf95;
+  font-weight: 600;
+}
+
+button { font-family: inherit; cursor: pointer; }
+
+.primary {
+  width: 100%;
+  padding: 17px 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: #1a1512;
+  background: #c8a15a;
+  border: 0;
+  border-radius: 12px;
+  margin-top: 8px;
+}
+.primary:disabled { background: #4a4136; color: #8a7f70; }
+
+.record {
+  width: 100%;
+  padding: 34px 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #f3e9d8;
+  background: #2a1f1c;
+  border: 2px solid #6b3a2e;
+  border-radius: 16px;
+}
+.record.on { background: #6b2a22; border-color: #ff7a5c; color: #ffe3da; }
+
+.timer {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 52px;
+  text-align: center;
+  color: #c8a15a;
+  margin: 10px 0 22px;
+  letter-spacing: 2px;
+}
+
+.link {
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px 0;
+  font-size: 15px;
+  color: #a99a83;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+}
+
+.items { list-style: none; margin: 0 0 22px; padding: 0; }
+.items li {
+  background: #211c18;
+  border: 1px solid #3a3129;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.items .row1 { display: flex; justify-content: space-between; align-items: baseline; }
+.items .who { font-size: 15px; color: #f0cf95; }
+.items .when { font-size: 13px; color: #8a7f70; }
+.items .row2 { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.items .meta { font-size: 13px; color: #a99a83; }
+.items .play {
+  padding: 8px 18px;
+  font-size: 14px;
+  color: #1a1512;
+  background: #c8a15a;
+  border: 0;
+  border-radius: 9px;
+}
+.items .empty { color: #8a7f70; text-align: center; padding: 30px 0; border-style: dashed; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  max-width: 88%;
+  padding: 12px 18px;
+  font-size: 14px;
+  color: #ffe3da;
+  background: #6b2a22;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.4);
+}
+.toast[hidden] { display: none; }
+.toast.ok { background: #23503a; color: #d6f5e3; }

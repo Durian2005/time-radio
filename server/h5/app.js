@@ -1,0 +1,440 @@
+/**
+ * 子女端 H5（FEATURES-V2 P1）
+ * ==========================
+ * 三屏：绑定 → 录音 → 已发列表。纯原生 JS，无构建、无第三方库。
+ *
+ * 为什么不用框架：这页总共不到 300 行逻辑，引入框架要占掉子女端首屏时间，
+ * 而子女端的使用场景是「打开、录 30 秒、关掉」——首屏比什么都重要。
+ *
+ * 两个关键设计：
+ *   1. 令牌存 localStorage。丢了（换手机 / 清缓存）就重新输一次家庭码，
+ *      家庭码长期有效，这个兜底成立。
+ *   2. 列表页只显示「已送达」。接口本身也不返回「已听」——红线在这里是契约级的，
+ *      不是这一层藏起来的。
+ */
+
+(function () {
+  'use strict'
+
+  var TOKEN_KEY = 'tr_family_token'
+  var ROLE_KEY = 'tr_family_role'
+  var MAX_SEC = 60
+  var JOIN = '/family/join'
+  var LIST = '/voice/list'
+  var VOICE = '/voice'
+
+  var state = {
+    token: localStorage.getItem(TOKEN_KEY) || '',
+    role: localStorage.getItem(ROLE_KEY) || '',
+    view: 'bind',
+    rec: null,          // { recorder, stream, chunks, startedAt, timer, url }
+    playingAudio: null
+  }
+
+  var $ = function (id) { return document.getElementById(id) }
+
+  // ---------------------------------------------------------------- 工具
+  function toast(msg, ok) {
+    var el = $('toast')
+    el.textContent = msg
+    el.className = 'toast' + (ok ? ' ok' : '')
+    el.hidden = false
+    clearTimeout(toast._t)
+    toast._t = setTimeout(function () { el.hidden = true }, 2600)
+  }
+
+  function show(view) {
+    state.view = view
+    var map = { bind: 'view-bind', record: 'view-record', list: 'view-list' }
+    Object.keys(map).forEach(function (k) {
+      $(map[k]).hidden = (k !== view)
+    })
+    window.scrollTo(0, 0)
+  }
+
+  function mmss(sec) {
+    var s = Math.max(0, Math.round(sec))
+    var m = Math.floor(s / 60)
+    var r = s % 60
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r
+  }
+
+  function when(iso) {
+    var d = new Date(iso)
+    if (isNaN(d.getTime())) return ''
+    var now = new Date()
+    var p = function (n) { return (n < 10 ? '0' : '') + n }
+    var sameDay = d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+    if (sameDay) return '今天 ' + p(d.getHours()) + ':' + p(d.getMinutes())
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + p(d.getHours()) + ':' + p(d.getMinutes())
+  }
+
+  /** 统一的接口调用。401 就退回绑定屏，别让人对着报错发呆 */
+  function api(path, opts) {
+    var o = opts || {}
+    var headers = o.headers || {}
+    if (state.token) headers['X-Family-Token'] = state.token
+    return fetch(path, {
+      method: o.method || 'GET',
+      headers: headers,
+      body: o.body
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        var j = null
+        try { j = txt ? JSON.parse(txt) : null } catch (e) {}
+        if (r.status === 401) {
+          logout()
+          throw new Error('需要重新绑定家庭码')
+        }
+        if (!r.ok) {
+          throw new Error((j && j.error) || ('请求失败（' + r.status + '）'))
+        }
+        return j
+      })
+    })
+  }
+
+  function logout() {
+    state.token = ''
+    state.role = ''
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(ROLE_KEY)
+    show('bind')
+  }
+
+  // ---------------------------------------------------------------- ① 绑定
+  function pickRole(role) {
+    state.role = role
+    var btns = $('roles').querySelectorAll('button')
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].className = btns[i].getAttribute('data-role') === role ? 'on' : ''
+    }
+  }
+
+  function doJoin() {
+    var code = ($('code').value || '').replace(/\D/g, '')
+    if (code.length !== 6) return toast('家庭码是 6 位数字')
+    if (!state.role) return toast('先选一下你是老人家的谁')
+
+    var btn = $('btn-join')
+    btn.disabled = true
+    btn.textContent = '正在加入…'
+
+    fetch(JOIN, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: code, role: state.role })
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        var j = null
+        try { j = txt ? JSON.parse(txt) : null } catch (e) {}
+        if (!r.ok) throw new Error((j && j.error) || ('加入失败（' + r.status + '）'))
+        return j
+      })
+    }).then(function (j) {
+      state.token = j.token
+      state.role = j.role
+      localStorage.setItem(TOKEN_KEY, j.token)
+      localStorage.setItem(ROLE_KEY, j.role)
+      toast('已加入', true)
+      show('record')
+    }).catch(function (e) {
+      toast(e.message)
+    }).then(function () {
+      btn.disabled = false
+      btn.textContent = '加入'
+    })
+  }
+
+  // ---------------------------------------------------------------- ② 录音
+  /**
+   * 平台限制：getUserMedia / MediaRecorder 只在「安全上下文」可用，
+   * http:// + 局域网 IP 不算。所以这里先探测能力，探测不到就走「系统录音机 + 选文件」。
+   * 不探测就硬调的话，用户在局域网里只会看到一句「打不开麦克风」，以为是坏了。
+   */
+  function canRecordInline() {
+    if (!window.isSecureContext) return false
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false
+    return typeof MediaRecorder !== 'undefined'
+  }
+
+  /** 用户从系统录音机里选了一段：用 <audio> 读出时长，再交给上传 */
+  function usePickedFile(file) {
+    var url = URL.createObjectURL(file)
+    var probe = new Audio()
+    probe.preload = 'metadata'
+
+    var settle = function (dur) {
+      state.rec = { recorder: null, stream: null, chunks: [], blob: file, durSec: dur, url: url }
+      $('timer').textContent = dur ? mmss(dur) : '--:--'
+      $('btn-send').disabled = false
+      toast('已选好，可以发送', true)
+    }
+
+    probe.onloadedmetadata = function () {
+      settle(isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 0)
+    }
+    probe.onerror = function () { settle(0) }
+    probe.src = url
+  }
+
+  /**
+   * 容器格式按支持度降级选。iOS Safari 只认 audio/mp4，安卓 Chrome 只认 webm —— 
+   * 服务端两种都收，所以这里只需要「选出这台设备真能录的那个」。
+   */
+  function pickMime() {
+    if (typeof MediaRecorder === 'undefined') return ''
+    var cands = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+    for (var i = 0; i < cands.length; i++) {
+      try {
+        if (MediaRecorder.isTypeSupported(cands[i])) return cands[i]
+      } catch (e) {}
+    }
+    return ''
+  }
+
+  function startRec() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return toast('这个浏览器不支持录音，换微信或系统浏览器试试')
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      return toast('这个浏览器不支持录音')
+    }
+
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mime = pickMime()
+      var rec
+      try {
+        rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+      } catch (e) {
+        rec = new MediaRecorder(stream)
+      }
+
+      var st = {
+        recorder: rec,
+        stream: stream,
+        chunks: [],
+        startedAt: Date.now(),
+        timer: null,
+        url: ''
+      }
+      state.rec = st
+
+      rec.ondataavailable = function (ev) {
+        if (ev.data && ev.data.size) st.chunks.push(ev.data)
+      }
+      rec.onstop = function () {
+        stopTracks(stream)
+        clearInterval(st.timer)
+        var type = rec.mimeType || mime || 'audio/webm'
+        var blob = new Blob(st.chunks, { type: type })
+        if (!blob.size) return toast('没录到声音，再试一次')
+        var url = URL.createObjectURL(blob)
+        st.url = url
+        var dur = (Date.now() - st.startedAt) / 1000
+        st.durSec = dur
+        st.blob = blob
+        $('btn-rec').className = 'record'
+        $('btn-rec').textContent = '重录（' + mmss(dur) + '）'
+        $('btn-send').disabled = false
+      }
+
+      rec.start()
+      $('btn-rec').className = 'record on'
+      $('btn-rec').textContent = '录音中…点击停止'
+      $('btn-send').disabled = true
+
+      st.timer = setInterval(function () {
+        var el = (Date.now() - st.startedAt) / 1000
+        $('timer').textContent = mmss(el)
+        if (el >= MAX_SEC) stopRec()
+      }, 200)
+      $('timer').textContent = '00:00'
+    }).catch(function (e) {
+      var msg = e && e.name === 'NotAllowedError'
+        ? '没有麦克风权限，请在浏览器设置里允许'
+        : '打不开麦克风：' + (e && e.message ? e.message : e)
+      toast(msg)
+    })
+  }
+
+  function stopTracks(stream) {
+    try {
+      stream.getTracks().forEach(function (t) { t.stop() })
+    } catch (e) {}
+  }
+
+  function stopRec() {
+    var st = state.rec
+    if (!st || st.recorder.state === 'inactive') return
+    st.recorder.stop()
+  }
+
+  function toggleRec() {
+    var st = state.rec
+    if (st && st.recorder && st.recorder.state === 'recording') return stopRec()
+    if (st && st.url) {
+      URL.revokeObjectURL(st.url)
+      state.rec = null
+    }
+    startRec()
+  }
+
+  function sendRec() {
+    var st = state.rec
+    if (!st || !st.blob) return toast('先录一段')
+    var btn = $('btn-send')
+    btn.disabled = true
+    btn.textContent = '正在发送…'
+
+    api(VOICE, {
+      method: 'POST',
+      headers: {
+        'Content-Type': st.blob.type || 'audio/webm',
+        'X-Dur-Sec': String(Math.round(st.durSec || 0))
+      },
+      body: st.blob
+    }).then(function () {
+      if (st.url) URL.revokeObjectURL(st.url)
+      state.rec = null
+      $('timer').textContent = '00:00'
+      $('btn-rec').className = 'record'
+      $('btn-rec').textContent = '按下开始录音'
+      $('btn-send').disabled = true
+      toast('已送达', true)
+      show('list')
+      loadList()
+    }).catch(function (e) {
+      toast(e.message)
+    }).then(function () {
+      btn.disabled = false
+      btn.textContent = '发送'
+    })
+  }
+
+  // ---------------------------------------------------------------- ③ 列表
+  function loadList() {
+    var ul = $('items')
+    ul.innerHTML = '<li class="empty">正在读取…</li>'
+    api(LIST).then(function (j) {
+      var items = (j && j.items) || []
+      if (!items.length) {
+        ul.innerHTML = '<li class="empty">还没有发过留言</li>'
+        return
+      }
+      ul.innerHTML = ''
+      items.forEach(function (it) {
+        var li = document.createElement('li')
+
+        var r1 = document.createElement('div')
+        r1.className = 'row1'
+        var who = document.createElement('span')
+        who.className = 'who'
+        who.textContent = it.fromLabel || '家人'
+        var tm = document.createElement('span')
+        tm.className = 'when'
+        tm.textContent = when(it.createdAt)
+        r1.appendChild(who)
+        r1.appendChild(tm)
+
+        var r2 = document.createElement('div')
+        r2.className = 'row2'
+        var meta = document.createElement('span')
+        meta.className = 'meta'
+        // 只有「已送达」。不显示、也拿不到「老人听没听」
+        meta.textContent = mmss(it.durSec) + ' · 已送达'
+        var play = document.createElement('button')
+        play.className = 'play'
+        play.textContent = '听一遍'
+        play.onclick = function () { playVoice(it, play) }
+        r2.appendChild(meta)
+        r2.appendChild(play)
+
+        li.appendChild(r1)
+        li.appendChild(r2)
+        ul.appendChild(li)
+      })
+    }).catch(function (e) {
+      ul.innerHTML = ''
+      var li = document.createElement('li')
+      li.className = 'empty'
+      li.textContent = e.message
+      ul.appendChild(li)
+    })
+  }
+
+  /**
+   * 试听。<audio> 发不了自定义请求头，所以令牌走查询串 —— 
+   * 这是 family_api 里 auth() 同时接受 ?t= 的原因。
+   */
+  function playVoice(it, btn) {
+    if (state.playingAudio) {
+      try { state.playingAudio.pause() } catch (e) {}
+      state.playingAudio = null
+    }
+    var src = it.url || ('/voice/' + it.id)
+    var sep = src.indexOf('?') >= 0 ? '&' : '?'
+    var a = new Audio(src + sep + 't=' + encodeURIComponent(state.token))
+    state.playingAudio = a
+    btn.textContent = '播放中'
+    a.onended = a.onerror = function () { btn.textContent = '听一遍' }
+    a.play().catch(function () { toast('这台设备放不了这个格式'); btn.textContent = '听一遍' })
+  }
+
+  // ---------------------------------------------------------------- 启动
+  function init() {
+    var m = /[?&]code=(\d{6})/.exec(location.search)
+    if (m) $('code').value = m[1]
+
+    $('btn-join').onclick = doJoin
+    $('roles').onclick = function (e) {
+      var b = e.target
+      if (b && b.getAttribute && b.getAttribute('data-role')) pickRole(b.getAttribute('data-role'))
+    }
+    $('code').oninput = function () {
+      this.value = this.value.replace(/\D/g, '').slice(0, 6)
+      if (this.value.length === 6 && !state.role) $('roles').querySelector('button').focus()
+    }
+    $('btn-rec').onclick = toggleRec
+
+    // 不能网页录音（http + 局域网 IP 就是这样）→ 换成「系统录音机 + 选文件」
+    if (!canRecordInline()) {
+      $('btn-rec').hidden = true
+      $('fallback').hidden = false
+      $('btn-file').onclick = function () { $('file').click() }
+      $('file').onchange = function () {
+        var f = this.files && this.files[0]
+        if (!f) return
+        if (f.size > 5 * 1024 * 1024) {
+          toast('这段录音太大（超过 5MB），录短一点')
+          this.value = ''
+          return
+        }
+        usePickedFile(f)
+        this.value = ''
+      }
+    }
+    $('btn-send').onclick = sendRec
+    $('btn-goto-list').onclick = function () { show('list'); loadList() }
+    $('btn-goto-record').onclick = function () { show('record') }
+
+    if (state.token) {
+      if (!$('code').value) {
+        show('record')
+        return
+      }
+      // 带了新码进来：覆盖旧绑定
+      logout()
+      show('bind')
+      return
+    }
+    show('bind')
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init)
+  } else {
+    init()
+  }
+})()

@@ -53,6 +53,8 @@ require('./load_env')
 const llm = require('./llm')
 const db = require('./db_rds')
 const store = require('./local_store')
+// FEATURES-V2 P1：子女端 H5 与家庭绑定。独立模块，本文件只负责把请求交给它
+const familyApi = require('./family_api')
 
 const ROOT = path.resolve(__dirname, '..')
 const PORT = parseInt(process.argv[2] || process.env.PORT || '7797', 10)
@@ -585,7 +587,9 @@ async function handle(req, res) {
   }
 
   // 默认只读；只有 /memory 与 /events 接受 POST（见 FEATURES-V2 §4.3）
-  const writeRoute = p === '/events' || p === '/memory'
+  // P1 新增两个写入口：/family/join（凭码加入）与 /voice（上传留言）
+  const writeRoute = p === '/events' || p === '/memory' ||
+    p === '/voice' || p === '/voice/' || p === '/family/join'
   if (req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === 'POST' && writeRoute)) {
     res.writeHead(405, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' })
     return res.end('method not allowed')
@@ -593,8 +597,15 @@ async function handle(req, res) {
 
   // 对外鉴权：生产模式必须配 SERVER_TOKEN。未配置时行为与拆分前一致（开发模式）。
   // /reset、/ensure、/seg 都会触发合成，公网裸奔会被刷 TTS 额度。
+  //
+  // 例外：子女端 H5 用的是「家庭 token」（X-Family-Token），不是 SERVER_TOKEN。
+  // 让 H5 用户去知道 SERVER_TOKEN 是不现实的，所以这几个路由自己校验家庭 token；
+  // /h5 静态页与 /family/join 是公开入口，前者无数据、后者凭 6 位码 + 限流。
   const token = process.env.SERVER_TOKEN || ''
-  if (token && String(req.headers['x-demo-token'] || u.searchParams.get('token') || '') !== token) {
+  const familyRoute = p === '/family/join' || p === '/family/members' ||
+    p === '/voice' || p === '/voice/' || p === '/voice/list' ||
+    p.indexOf('/voice/') === 0 || p.indexOf('/h5') === 0
+  if (token && !familyRoute && String(req.headers['x-demo-token'] || u.searchParams.get('token') || '') !== token) {
     res.writeHead(401, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8' })
     return res.end(JSON.stringify({
       error: '需要口令',
@@ -796,6 +807,9 @@ async function handle(req, res) {
     }
     return serveFile(req, res, abs)
   }
+
+  // P1：子女端 H5 与家庭绑定。放在最后，不干扰上面已经稳定的主链路路由
+  if (await familyApi.handle(req, res, u)) return
 
   res.writeHead(404, { 'Access-Control-Allow-Origin': '*' })
   res.end('not found')

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151312">
+<title>时光留声机 · 家人</title>
+<link rel="stylesheet" href="/h5/app.css">
+</head>
+<body>
+<main id="app">
+
+  <!-- ① 绑定：拿老人端屏幕上的 6 位码进来 -->
+  <section id="view-bind" class="view">
+    <h1>加入这台收音机</h1>
+    <p class="hint">让家里人打开收音机，屏幕上有一串 6 位数字，填在下面。</p>
+
+    <label class="field">
+      <span>家庭码</span>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字">
+    </label>
+
+    <div class="field">
+      <span>你是老人家的</span>
+      <div class="roles" id="roles">
+        <button type="button" data-role="son">儿子</button>
+        <button type="button" data-role="daughter">女儿</button>
+        <button type="button" data-role="grandchild">孙辈</button>
+      </div>
+    </div>
+
+    <button id="btn-join" class="primary">加入</button>
+  </section>
+
+  <!-- ② 录音 -->
+  <section id="view-record" class="view" hidden>
+    <h1>留一段话</h1>
+    <p class="hint">老人下次开机时，会听到「您女儿留了段话」。最长 60 秒。</p>
+
+    <div class="timer" id="timer">00:00</div>
+    <button id="btn-rec" class="record">按下开始录音</button>
+
+    <!-- http:// 下浏览器不给麦克风（非安全上下文），只能用系统录音机录完再选进来 -->
+    <div id="fallback" hidden>
+      <p class="hint" style="margin-top:18px">
+        这个地址不是 https，浏览器不允许网页直接录音。<br>
+        请用手机自带的录音机录一段，再从文件里选进来。
+      </p>
+      <input id="file" type="file" accept="audio/*" hidden>
+      <button id="btn-file" class="record">用手机录音机录一段</button>
+    </div>
+
+    <button id="btn-send" class="primary" disabled>发送</button>
+    <button id="btn-goto-list" class="link">看已发的留言</button>
+  </section>
+
+  <!-- ③ 列表 -->
+  <section id="view-list" class="view" hidden>
+    <h1>已发的留言</h1>
+    <p class="hint">这里只显示「已送达」。老人听没听，不会告诉你——这是有意的。</p>
+
+    <ul id="items" class="items"></ul>
+    <button id="btn-goto-record" class="primary">再录一段</button>
+  </section>
+
+  <div id="toast" class="toast" hidden></div>
+</main>
+<script src="/h5/app.js"></script>
+</body>
+</html>
