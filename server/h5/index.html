@@ -10,6 +10,12 @@
 <body>
 <main id="app">
 
+  <!-- 返回条：除绑定页外都显示。没有它，手机返回键 = 退出网页 -->
+  <div class="nav" id="nav" hidden>
+    <button id="btn-back" class="back" type="button">‹ 返回</button>
+    <span id="nav-title" class="nav-title"></span>
+  </div>
+
   <!-- ① 绑定：拿老人端屏幕上的 6 位码进来 -->
   <section id="view-bind" class="view">
     <h1>加入这台收音机</h1>
@@ -51,6 +57,7 @@
     </div>
 
     <button id="btn-send" class="primary" disabled>发送</button>
+    <button id="btn-preview" class="link" hidden>先听一遍</button>
     <button id="btn-goto-list" class="link">看已发的留言</button>
   </section>
 

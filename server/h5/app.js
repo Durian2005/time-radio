@@ -43,13 +43,48 @@
     toast._t = setTimeout(function () { el.hidden = true }, 2600)
   }
 
-  function show(view) {
+  // ---------------------------------------------------------------- 导航
+  //
+  // 为什么不能只改 hidden：微信内置浏览器和手机浏览器里，系统「返回」= 退出网页。
+  // 用户在录音页误触返回，整个 H5 就没了，还得重新输码绑定。
+  // 所以每个换屏都 pushState 一条历史，再拦 popstate 自己回退；
+  // 只有退到根屏（绑定页）时，才把返回键交还给浏览器。
+  var VIEWS = { bind: 'view-bind', record: 'view-record', list: 'view-list' }
+  var ROOT_VIEW = 'bind'
+
+  function render(view) {
+    if (!VIEWS[view]) view = ROOT_VIEW
     state.view = view
-    var map = { bind: 'view-bind', record: 'view-record', list: 'view-list' }
-    Object.keys(map).forEach(function (k) {
-      $(map[k]).hidden = (k !== view)
+    Object.keys(VIEWS).forEach(function (k) {
+      $(VIEWS[k]).hidden = (k !== view)
     })
+    // 根屏不给返回（再退就是关网页，那是浏览器的行为）
+    $('nav').hidden = (view === ROOT_VIEW)
+    $('nav-title').textContent = view === 'record' ? '留一段话' : '已发的留言'
     window.scrollTo(0, 0)
+  }
+
+  /** 前进：写入一条历史，系统返回键就能退回上一屏 */
+  function show(view) {
+    if (view !== state.view) {
+      try { history.pushState({ v: view }, '', '#' + view) } catch (e) {}
+    }
+    render(view)
+  }
+
+  /** 原地替换（登录失效、绑定成功这类，不该在历史里留痕） */
+  function reset(view) {
+    try { history.replaceState({ v: view }, '', '#' + view) } catch (e) {}
+    render(view)
+  }
+
+  function goBack() {
+    // 有历史就退一屏；没有（比如直接开 #list）就回根屏
+    if (history.state && history.state.v && history.state.v !== ROOT_VIEW) {
+      history.back()
+      return
+    }
+    reset(ROOT_VIEW)
   }
 
   function mmss(sec) {
@@ -100,7 +135,8 @@
     state.role = ''
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(ROLE_KEY)
-    show('bind')
+    // 用 reset 不用 show：失效是"原地退回"，不该在历史里留一条
+    reset('bind')
   }
 
   // ---------------------------------------------------------------- ① 绑定
@@ -204,6 +240,11 @@
   }
 
   function startRec() {
+    $('btn-preview').hidden = true
+    if (state.previewAudio) {
+      try { state.previewAudio.pause() } catch (e) {}
+      state.previewAudio = null
+    }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return toast('这个浏览器不支持录音，换微信或系统浏览器试试')
     }
@@ -304,6 +345,27 @@
     $('btn-rec').className = 'record'
     $('btn-rec').textContent = '重录（' + mmss(st.durSec) + '）'
     $('btn-send').disabled = false
+    // 录完先能听一遍再决定发不发：说错话了当场知道，不用发出去再发现
+    $('btn-preview').hidden = false
+    $('btn-preview').textContent = '先听一遍'
+  }
+
+  /** 发送前试听本地这一段（还没上传，纯本地播放） */
+  function previewRec() {
+    var st = state.rec
+    if (!st || !st.url) return toast('先录一段')
+    if (state.previewAudio) {
+      try { state.previewAudio.pause() } catch (e) {}
+    }
+    var a = new Audio(st.url)
+    state.previewAudio = a
+    $('btn-preview').textContent = '播放中…'
+    a.onended = function () { $('btn-preview').textContent = '先听一遍' }
+    a.onerror = function () { $('btn-preview').textContent = '先听一遍'; toast('这台设备放不了这个格式') }
+    a.play().catch(function () {
+      $('btn-preview').textContent = '先听一遍'
+      toast('这台设备放不了这个格式')
+    })
   }
 
   /** WAV 这条路的收尾：断开音频图、关掉上下文、编码成文件 */
@@ -374,6 +436,7 @@
       $('btn-rec').className = 'record'
       $('btn-rec').textContent = '按下开始录音'
       $('btn-send').disabled = true
+      $('btn-preview').hidden = true
       toast('已送达', true)
       show('list')
       loadList()
@@ -488,20 +551,35 @@
       }
     }
     $('btn-send').onclick = sendRec
+    $('btn-preview').onclick = previewRec
     $('btn-goto-list').onclick = function () { show('list'); loadList() }
     $('btn-goto-record').onclick = function () { show('record') }
+    $('btn-back').onclick = goBack
 
+    // 系统返回键 / 手势返回：先在我们自己的页面间回退，退到根屏才交还给浏览器
+    window.addEventListener('popstate', function (e) {
+      var v = (e.state && e.state.v) || ROOT_VIEW
+      render(v)
+      if (v === 'list') loadList()
+    })
+
+    // 首屏用 replaceState：否则一进页面按返回就直接退出网站
+    var first = 'bind'
     if (state.token) {
-      if (!$('code').value) {
-        show('record')
-        return
+      if ($('code').value) {
+        // 带了新码进来 = 要覆盖旧绑定，从绑定页重新开始
+        state.token = ''
+        state.role = ''
+        localStorage.removeItem(TOKEN_KEY)
+        localStorage.removeItem(ROLE_KEY)
+      } else if (location.hash === '#list') {
+        first = 'list'
+      } else {
+        first = 'record'
       }
-      // 带了新码进来：覆盖旧绑定
-      logout()
-      show('bind')
-      return
     }
-    show('bind')
+    reset(first)
+    if (first === 'list') loadList()
   }
 
   if (document.readyState === 'loading') {
