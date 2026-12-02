@@ -13,7 +13,7 @@
 
 - 客户端**只需要连 7797 一个端口**。archive / music 素材由 7797 从 `dist/` 直接发，live 段音频由 7797 从共享缓存发。
 - 7788 与 7797 共用 `src/.tts-cache/` 目录，因此两者必须部署在**同一台机器的同一个 `server/` 目录**下。
-- 全部接口为 `GET` / `HEAD`，`OPTIONS` 返回 `204` 并带 CORS 头，其他方法返回 `405 method not allowed`。
+- 接口默认 `GET` / `HEAD`；`POST` 仅用于 `/memory`、`/events`、`/family/join`、`/voice`（见 §1「家庭绑定与语音」）。`OPTIONS` 返回 `204` 并带 CORS 头，其他方法返回 `405 method not allowed`。
 - 所有响应带 `Access-Control-Allow-Origin: *`。JSON 响应用 `application/json`。
 
 ### 环境变量
@@ -38,7 +38,8 @@
 | `samples/fallback/fallback.mp3` | live 合成失败时的兜底音频 | 否，随 `server/` 整目录交付 |
 | `episodes/` | 时间线 json 与各期台本 | json 入库，音频不入库 |
 | `src/.tts-cache/` | 运行时合成缓存，可随时清空 | 否 |
-| `data/` | 家庭码 / 台本记忆 / 事件流 | 否，运行时生成，已 gitignore |
+| `data/` | 家庭码 / 台本记忆 / 事件流 / 家庭令牌与留言元数据 `family-meta.json` | 否，运行时生成，已 gitignore |
+| `data/voices/` | 家人留言的原始音频 `<id>.<ext>` | 否，运行时生成，已 gitignore |
 
 > 前两项不入库，但已随 `server/` 整目录交付；只有 `git clone` 拿代码时才需要另附素材包。缺 `samples/fallback/fallback.mp3` 时 7797 会拒绝启动。
 
@@ -222,6 +223,119 @@
 
 > 客户端只在真实动作处调用；未配对（host 为空）时直接丢弃，不上报。
 
+### 家庭绑定与语音（FEATURES-V2 P1 / F1）
+
+> 这一组是 7797 上**唯一接受 POST 的业务接口**。实现见 `src/family_api.js`，
+> `family` 段（把留言插进时间线）见 `src/family_plan.js`。
+
+#### 鉴权
+
+| 调用方 | 方式 |
+|---|---|
+| 老人端（小程序） | 现有规则不变：本机回环免口令；局域网需 `X-Demo-Token`（见 §3） |
+| 子女端（H5） | 请求头 `X-Family-Token: <token>`，令牌由 `POST /family/join` 发放 |
+| 音频播放 | 令牌也接受查询串 `?t=<token>` —— `<audio src>` 与小程序播放器都**发不出自定义请求头**，这是唯一绕法 |
+
+> `/h5*`、`/family/join`、`/family/members`、`/voice*` 这几条**不受 `SERVER_TOKEN` 约束**，
+> 否则子女端得先拿到演示口令才能进页面。它们各自校验家庭令牌（`/h5*` 与 `/family/join` 是公开入口，
+> 后者凭 6 位码 + 频率限制保护）。
+
+#### `GET /h5/`、`GET /h5/app.js`、`GET /h5/app.css`、`GET /h5/wav.js`
+
+子女端静态页，`200`，`Cache-Control: no-store`。无鉴权。
+**必须 no-store**：否则 H5 改一次，子女会一直看到旧版。
+
+#### `POST /family/join`
+
+请求 `application/json`：
+
+```json
+{ "code": "482917", "role": "daughter" }
+```
+
+`role` 只接受 `son` / `daughter` / `grandchild`。**不收姓名、不收手机号**。
+同一 `role` 重复加入返回**原令牌**（幂等，不重复计数）。
+
+`200`：
+
+```json
+{ "ok": true, "token": "<32 位十六进制>", "role": "daughter", "joinedAt": "2026-12-02T13:44:00+08:00", "existed": false }
+```
+
+| 状态 | 条件 / 体 |
+|---|---|
+| `400` | `{ "error": "身份不对", "roles": [...] }` |
+| `404` | `{ "error": "家庭码不对" }` |
+| `405` | 非 `POST` |
+| `429` | `{ "error": "试得太频繁了，等一分钟" }` —— 同一 IP 每分钟超过 6 次 |
+
+#### `GET /family/members`
+
+需家庭令牌。`200`：
+
+```json
+{ "ok": true, "members": [ { "role": "daughter", "label": "女儿", "joinedAt": "…" } ] }
+```
+
+只有身份与加入时间，**没有姓名字段**（仓库与对外材料不出现真名）。
+
+#### `POST /voice`
+
+上传一条留言。**裸 body**（不是 `multipart/form-data`），时长放请求头。
+
+| 约束 | 行为 |
+|---|---|
+| `Content-Type` | 只接受 `audio/mpeg`、`audio/mp3`、`audio/mp4`、`audio/x-m4a`、`audio/aac`、`audio/webm`、`audio/ogg`、`audio/wav`、`audio/x-wav`；其余 `415` |
+| `X-Dur-Sec` | 秒数；超过 60 → `413` |
+| body 大小 | 超过 5 MB → `413` |
+| 空 body | `400`（`{ "error": "音频是空的" }`） |
+
+`200`：`{ "ok": true, "id": "a1b2c3d4", "createdAt": "…" }`
+
+> **不转码**：上传什么容器就存什么（`.webm` / `.m4a` / `.wav` / …），播放时按真实容器回 `Content-Type`。
+> H5 目前在安全上下文下**直录 WAV**（`h5/wav.js`，零依赖），因为浏览器不提供 mp3 编码器、
+> 而老人端小程序播放器不认 webm。这一点在部署到只有 http 的环境时要特别注意。
+
+#### `GET /voice/list?limit=20`
+
+需家庭令牌。`limit` 默认 20、上限 100。`200`：
+
+```json
+{
+  "ok": true,
+  "me": { "role": "daughter", "from": "女儿" },
+  "items": [
+    { "id": "a1b2c3d4", "url": "/voice/a1b2c3d4", "createdAt": "…",
+      "deliveredAt": "…", "durSec": 28, "bytes": 448044,
+      "from": "daughter", "fromLabel": "女儿", "playable": "audio/wav" }
+  ]
+}
+```
+
+> **红线**：本接口**不返回** `played` / `listened` / `heard`，存储层也没有这些字段。
+> 不是"前端不显示"，是**契约层面不提供** —— 子女永远无法知道老人听没听。
+> 要加这个能力必须回 `DECISIONS.md` 重审，不能在实现里偷偷加。
+>
+> `deliveredAt` 的语义是"**服务端已收下文件**"，不是"老人收到了"。
+
+#### `GET /voice/<id>` 与 `GET /voice/<id>.mp3`
+
+需家庭令牌（请求头或 `?t=`）。返回原始音频，`Content-Type` 按实际容器。
+`Range` / `206` / `416` / `HEAD` 与 `/audio/` 规则相同 —— iOS 播放器会先发 `bytes=0-1` 探测，
+只回 200 全量流的表现是「点了没反应」。
+
+| 状态 | 条件 |
+|---|---|
+| `401` | 没有令牌，或令牌无效（**光有 id 不等于有权限**） |
+| `404` | `id` 不是 8 位十六进制，或文件已不存在 |
+
+#### 家庭令牌
+
+- **长期有效**，没有过期时间；删掉 `server/data/family-meta.json` 才会重置（家庭码同时重置）
+- 老人端另有内置只读令牌（`role: "elder"`），由服务端在插入 `family` 段时自动生成，
+  用于小程序播放 URL（因为播放器不能带请求头）
+- 撤销：本期**不做成员管理页**，撤销手段是 `FEATURES-V2 §F1` 的「情境撤销」，尚未实现
+
 ### 通用错误
 
 | 状态 | 体 |
@@ -280,6 +394,7 @@
 |---|---|---|
 | 7788 | 配置 `server.token` 后，非回环请求需 `X-Demo-Token` | 保持不变，且应只监听回环或置于 7797 之后 |
 | **7797** | **无鉴权**，监听 `0.0.0.0` | 增加 `SERVER_TOKEN`：设置后所有非 `OPTIONS` 请求需带 `X-Demo-Token`；`NODE_ENV=production` 时未设置则拒绝启动 |
+| **7797 / 家庭接口** | 家庭令牌 `X-Family-Token`（音频可用 `?t=`） | **不受 `SERVER_TOKEN` 约束**，否则子女端得先拿到演示口令才能进页面；详见 §1「家庭绑定与语音」 |
 
 客户端在 `client/config.js` 统一注入该请求头。**未设置 `SERVER_TOKEN` 时为开发模式，行为与拆分前完全一致**，因此本地演示与现有测试不受影响。
 
@@ -295,6 +410,9 @@ curl -s http://127.0.0.1:7797/health | grep '"ok":true'
 curl -s "http://127.0.0.1:7797/plan" | grep '"total"'
 curl -s "http://127.0.0.1:7797/seg?i=0&wait=5000"
 curl -i -H "Range: bytes=0-1023" "http://127.0.0.1:7797/audio/_fallback.mp3" | head -5
+curl -s -o /dev/null -w "h5=%{http_code}\n" http://127.0.0.1:7797/h5
+curl -s -o /dev/null -w "voice_list=%{http_code}\n" http://127.0.0.1:7797/voice/list
 ```
 
-四项分别验证：TTS 存活、调度器存活、节目单可生成、音频 Range 正常（应见 `206` 或 `404` 而非 `500`）。
+七项分别验证：TTS 存活、调度器存活、节目单可生成、音频 Range 正常（应见 `206` 或 `404` 而非 `500`）、
+子女端页面可达（`h5=200`）、留言列表需要令牌（`voice_list=401`，**401 才是对的**，说明鉴权生效）。

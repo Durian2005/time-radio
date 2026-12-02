@@ -19,6 +19,26 @@ body {
 
 .view[hidden] { display: none; }
 
+/* 返回条：贴左上角，热区够大（老人虽然不用这端，但子女也可能手滑） */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -6px 0 16px;
+  min-height: 32px;
+}
+.nav[hidden] { display: none; }
+.back {
+  padding: 6px 4px;
+  font-size: 16px;
+  color: #c8a15a;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+}
+.back:active { background: #2a231c; }
+.nav-title { font-size: 13px; color: #8a7f70; }
+
 h1 { font-size: 24px; margin: 8px 0 6px; font-weight: 600; }
 
 .hint { color: #a99a83; font-size: 14px; margin: 0 0 22px; line-height: 1.6; }
