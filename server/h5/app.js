@@ -194,25 +194,27 @@
     return ''
   }
 
+  /** WAV 直录能力：安全上下文 + WebAudio + 编码器三样都在才行 */
+  function canRecordWav() {
+    if (!window.isSecureContext) return false
+    if (!(window.AudioContext || window.webkitAudioContext)) return false
+    if (!window.TRWav) return false
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false
+    return true
+  }
+
   function startRec() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return toast('这个浏览器不支持录音，换微信或系统浏览器试试')
     }
-    if (typeof MediaRecorder === 'undefined') {
+    var useWav = canRecordWav()
+    if (!useWav && typeof MediaRecorder === 'undefined') {
       return toast('这个浏览器不支持录音')
     }
 
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-      var mime = pickMime()
-      var rec
-      try {
-        rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
-      } catch (e) {
-        rec = new MediaRecorder(stream)
-      }
-
       var st = {
-        recorder: rec,
+        kind: useWav ? 'wav' : 'mr',
         stream: stream,
         chunks: [],
         startedAt: Date.now(),
@@ -221,26 +223,9 @@
       }
       state.rec = st
 
-      rec.ondataavailable = function (ev) {
-        if (ev.data && ev.data.size) st.chunks.push(ev.data)
-      }
-      rec.onstop = function () {
-        stopTracks(stream)
-        clearInterval(st.timer)
-        var type = rec.mimeType || mime || 'audio/webm'
-        var blob = new Blob(st.chunks, { type: type })
-        if (!blob.size) return toast('没录到声音，再试一次')
-        var url = URL.createObjectURL(blob)
-        st.url = url
-        var dur = (Date.now() - st.startedAt) / 1000
-        st.durSec = dur
-        st.blob = blob
-        $('btn-rec').className = 'record'
-        $('btn-rec').textContent = '重录（' + mmss(dur) + '）'
-        $('btn-send').disabled = false
-      }
+      if (useWav) startWav(st)
+      else startMr(st)
 
-      rec.start()
       $('btn-rec').className = 'record on'
       $('btn-rec').textContent = '录音中…点击停止'
       $('btn-send').disabled = true
@@ -259,6 +244,83 @@
     })
   }
 
+  /**
+   * 主路径：WebAudio 取 PCM → 自己拼 WAV。
+   * 好处是产出物「小程序能播」，不需要 ffmpeg、也不需要引 mp3 编码库。
+   */
+  function startWav(st) {
+    var AC = window.AudioContext || window.webkitAudioContext
+    var ctx = new AC()
+    st.ctx = ctx
+    st.src = ctx.createMediaStreamSource(st.stream)
+    st.proc = ctx.createScriptProcessor(4096, 1, 1)
+    st.proc.onaudioprocess = function (e) {
+      st.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)))
+    }
+    st.zero = ctx.createGain()
+    st.zero.gain.value = 0
+    st.src.connect(st.proc)
+    st.proc.connect(st.zero)
+    // 不接到 destination 的话，部分浏览器根本不会回调 onaudioprocess；
+    // 增益设成 0，所以不会把麦克风声音放出来造成啸叫。
+    st.zero.connect(ctx.destination)
+  }
+
+  /** 兜底路径：MediaRecorder。录出来是 webm / m4a，老人端可能播不出，只在没有 WebAudio 时用 */
+  function startMr(st) {
+    var mime = pickMime()
+    var rec
+    try {
+      rec = mime ? new MediaRecorder(st.stream, { mimeType: mime }) : new MediaRecorder(st.stream)
+    } catch (e) {
+      rec = new MediaRecorder(st.stream)
+    }
+    st.recorder = rec
+    st.mime = mime
+    rec.ondataavailable = function (ev) {
+      if (ev.data && ev.data.size) st.chunks.push(ev.data)
+    }
+    rec.onstop = function () {
+      clearInterval(st.timer)
+      stopTracks(st.stream)
+      var type = rec.mimeType || mime || 'audio/webm'
+      applyBlob(st, new Blob(st.chunks, { type: type }))
+    }
+    rec.start()
+  }
+
+  /** 录完统一走这里：给自己试听用，也把「可以发送」的按钮点亮 */
+  function applyBlob(st, blob) {
+    if (!blob || !blob.size) {
+      toast('没录到声音，再试一次')
+      $('btn-rec').className = 'record'
+      $('btn-rec').textContent = '按下开始录音'
+      $('btn-send').disabled = true
+      return
+    }
+    st.blob = blob
+    st.url = URL.createObjectURL(blob)
+    st.durSec = Math.min(MAX_SEC, (Date.now() - st.startedAt) / 1000)
+    $('btn-rec').className = 'record'
+    $('btn-rec').textContent = '重录（' + mmss(st.durSec) + '）'
+    $('btn-send').disabled = false
+  }
+
+  /** WAV 这条路的收尾：断开音频图、关掉上下文、编码成文件 */
+  function finishWav(st) {
+    clearInterval(st.timer)
+    try { if (st.proc) st.proc.disconnect() } catch (e) {}
+    try { if (st.src) st.src.disconnect() } catch (e) {}
+    try { if (st.zero) st.zero.disconnect() } catch (e) {}
+    stopTracks(st.stream)
+
+    var rate = st.ctx ? st.ctx.sampleRate : 16000
+    var u8 = window.TRWav.fromChunks(st.chunks, rate, 16000)
+    try { if (st.ctx && st.ctx.close) st.ctx.close() } catch (e) {}
+    st.chunks = []
+    applyBlob(st, new Blob([u8], { type: 'audio/wav' }))
+  }
+
   function stopTracks(stream) {
     try {
       stream.getTracks().forEach(function (t) { t.stop() })
@@ -267,13 +329,23 @@
 
   function stopRec() {
     var st = state.rec
-    if (!st || st.recorder.state === 'inactive') return
-    st.recorder.stop()
+    if (!st) return
+    if (st.kind === 'mr') {
+      if (st.recorder && st.recorder.state !== 'inactive') st.recorder.stop()
+      return
+    }
+    finishWav(st)
+  }
+
+  function isRecording(st) {
+    if (!st) return false
+    if (st.kind === 'mr') return !!(st.recorder && st.recorder.state === 'recording')
+    return !!st.proc
   }
 
   function toggleRec() {
     var st = state.rec
-    if (st && st.recorder && st.recorder.state === 'recording') return stopRec()
+    if (isRecording(st)) return stopRec()
     if (st && st.url) {
       URL.revokeObjectURL(st.url)
       state.rec = null

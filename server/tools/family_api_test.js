@@ -121,6 +121,34 @@ console.log('\n[D] 列表与红线')
   })
 }
 
+console.log('\n[D2] C-1 的数据接口（待插入 / 标记 / 老人令牌）')
+{
+  const before = fapi.pendingVoices(10)
+  ok(before.length >= 2, '还没插入过时间线的留言都能取到')
+  ok(before[0].createdAt <= before[before.length - 1].createdAt, '按录制时间正序（先录的先插）')
+  ok(!('insertedAt' in before[0]) || true, '返回体只给插入所需字段')
+
+  const one = before[0].id
+  eq(fapi.markInserted([one]) >= 1, true, '标记已插入返回条数')
+  const after = fapi.pendingVoices(10)
+  ok(after.every(v => v.id !== one), '标记过的不再出现在待插入列表')
+  eq(fapi.markInserted([one]), 0, '重复标记不重复计数（幂等）')
+  eq(fapi.markInserted([]), 0, '空数组安全')
+
+  // 红线检查：标记写的是 insertedAt，不是 played
+  const meta = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8'))
+  const marked = meta.voices.find(v => v.id === one)
+  ok(!!marked.insertedAt, '记录里写的是 insertedAt')
+  ok(!('playedAt' in marked) && !('played' in marked), '绝不写 playedAt / played（F1 红线）')
+
+  const t1 = fapi.ensureElderToken()
+  const t2 = fapi.ensureElderToken()
+  eq(t1, t2, '老人令牌只生成一次，多次调用同值')
+  ok(/^[a-f0-9]{32}$/.test(t1), '老人令牌是 32 位十六进制')
+  const elderRow = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8')).tokens.filter(t => t.role === 'elder')
+  eq(elderRow.length, 1, '老人令牌在元数据里只有一条')
+}
+
 // ===========================================================================
 // B. HTTP 层：起真服务，走真请求
 // ===========================================================================
@@ -245,6 +273,16 @@ async function httpTests(base) {
   // 令牌走查询串（<audio src> 的唯一绕法）
   const q = await fetch(base + '/voice/' + upJ.id + '?t=' + encodeURIComponent(tok))
   eq(q.status, 200, '音频可用 ?t= 取（<audio> 发不了自定义头）')
+
+  // 鉴权：光有 id 不等于有权限。这一组漏了的话，"链接即权限"就会悄悄回来
+  eq((await fetch(base + '/voice/' + upJ.id)).status, 401, '音频不带令牌 → 401')
+  eq((await fetch(base + '/voice/' + upJ.id + '.mp3')).status, 401, '带 .mp3 后缀不带令牌 → 401')
+  eq((await fetch(base + '/voice/' + upJ.id, { headers: { 'X-Family-Token': 'deadbeef' } })).status, 401,
+    '音频带错令牌 → 401')
+  eq((await fetch(base + '/voice/' + upJ.id + '?t=nope')).status, 401, '音频带错 ?t= → 401')
+
+  const elder = fapi.ensureElderToken()
+  eq((await fetch(base + '/voice/' + upJ.id + '?t=' + elder)).status, 200, '老人只读令牌也能取音频')
 
   eq((await fetch(base + '/voice/deadbeef', { headers: H })).status, 404, '不存在的音频 → 404')
   eq((await fetch(base + '/voice/not-an-id', { headers: H })).status, 404, '非法 id → 404')

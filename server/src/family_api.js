@@ -35,7 +35,8 @@ const H5_DIR = path.resolve(__dirname, '..', 'h5')
 
 // 身份只有这三个。不收姓名、不收手机号（FEATURES-V2 §3.5 零门槛）
 const ROLES = ['son', 'daughter', 'grandchild']
-const ROLE_LABEL = { son: '儿子', daughter: '女儿', grandchild: '孙辈' }
+// elder 不是"加入"来的身份，是服务端给老人端播放用的内置只读令牌（见 ensureElderToken）
+const ROLE_LABEL = { son: '儿子', daughter: '女儿', grandchild: '孙辈', elder: '老人' }
 
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_SEC = 60
@@ -66,6 +67,7 @@ const STATIC_FILES = {
   '/h5/': 'index.html',
   '/h5/index.html': 'index.html',
   '/h5/app.js': 'app.js',
+  '/h5/wav.js': 'wav.js',
   '/h5/app.css': 'app.css'
 }
 const STATIC_MIME = {
@@ -212,6 +214,59 @@ function findVoice(id) {
   if (!v) return null
   const file = path.join(VOICE_DIR, v.id + '.' + v.ext)
   return fs.existsSync(file) ? { meta: v, file } : null
+}
+
+// ---------------------------------------------------------------------------
+// C-1（family 段插入时间线）需要的数据接口
+// ---------------------------------------------------------------------------
+/**
+ * 还没被**插入过**时间线的留言。
+ * 注意用词：是「没插入过」，不是「没听过」——服务端无从知道老人听没听，
+ * 也不允许知道（F1 红线）。所以这里用 insertedAt，不是 playedAt。
+ */
+function pendingVoices(limit) {
+  const n = Number.isInteger(limit) && limit > 0 ? limit : 20
+  return readMeta().voices
+    .filter(v => !v.insertedAt)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))) // 先录的先播
+    .slice(0, n)
+    .map(v => ({ id: v.id, durSec: v.durSec, from: v.from, createdAt: v.createdAt, ext: v.ext }))
+}
+
+/** 标记已插入时间线。只写 insertedAt，绝不写 played / listened */
+function markInserted(ids, at) {
+  const want = new Set(Array.isArray(ids) ? ids : [])
+  if (!want.size) return 0
+  const meta = readMeta()
+  const stamp = at || new Date().toISOString()
+  let n = 0
+  for (const v of meta.voices) {
+    if (want.has(v.id) && !v.insertedAt) {
+      v.insertedAt = stamp
+      n++
+    }
+  }
+  if (n) writeMeta(meta)
+  return n
+}
+
+/**
+ * 老人端的只读令牌。
+ * 小程序的播放器发不出自定义请求头，令牌只能放进 url（?t=），
+ * 所以它必须由服务端持有，并且只用于播放。
+ */
+function ensureElderToken() {
+  const meta = readMeta()
+  const hit = meta.tokens.find(t => t.role === 'elder')
+  if (hit) return hit.token
+  const rec = {
+    token: crypto.randomBytes(16).toString('hex'),
+    role: 'elder',
+    joinedAt: new Date().toISOString()
+  }
+  meta.tokens.push(rec)
+  writeMeta(meta)
+  return rec.token
 }
 
 // ---------------------------------------------------------------------------
@@ -407,9 +462,15 @@ async function handle(req, res, u) {
   }
 
   // /voice/<id> 与 /voice/<id>.mp3 都收（契约里写的是 .mp3，这里放宽以免前端拼错）
+  //
+  // 必须校验令牌：光有 id 不等于有权限。id 只有 32 位随机，
+  // 但"链接即权限"这种设计一旦被转发（微信里点一下"分享"就出去了），
+  // 家人的私密语音就等于公开。所以这里跟列表接口用同一套鉴权。
   const mv = /^\/voice\/([a-f0-9]{8})(?:\.mp3)?$/.exec(p)
   if (mv) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
+    const me = auth(req, u)
+    if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
     const hit = findVoice(mv[1])
     if (!hit) return json(res, 404, { error: '没有这条语音' }), true
     serveFile(req, res, hit.file, EXT_MIME[hit.meta.ext])
@@ -432,5 +493,8 @@ module.exports = {
   members,
   saveVoice,
   listVoices,
-  findVoice
+  findVoice,
+  pendingVoices,
+  markInserted,
+  ensureElderToken
 }
