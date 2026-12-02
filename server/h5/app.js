@@ -195,37 +195,61 @@
     return typeof MediaRecorder !== 'undefined'
   }
 
+  /** 读文件字节，用自带解析器算时长。amr 浏览器放不出来，但字节结构能算 */
+  function durationFromBytes(file) {
+    return new Promise(function (resolve) {
+      if (!window.TRMedia || !window.FileReader) return resolve(0)
+      var fr = new FileReader()
+      fr.onload = function () {
+        var d = 0
+        try { d = window.TRMedia.durationOf(new Uint8Array(fr.result)) } catch (e) { d = 0 }
+        resolve(d > 0 ? d : 0)
+      }
+      fr.onerror = function () { resolve(0) }
+      fr.readAsArrayBuffer(file)
+    })
+  }
+
+  /** 兜底：让 <audio> 读元数据（mp3 / m4a / wav 一般没问题） */
+  function durationFromAudio(url) {
+    return new Promise(function (resolve) {
+      var a = new Audio()
+      a.preload = 'metadata'
+      a.onloadedmetadata = function () {
+        resolve(isFinite(a.duration) && a.duration > 0 ? a.duration : 0)
+      }
+      a.onerror = function () { resolve(0) }
+      a.src = url
+    })
+  }
+
   /**
-   * 用户从系统录音机里选了一段：先用 <audio> 试着读时长。
-   * 读不出来是常态（amr 浏览器根本解不开），这时不要只丢一个 --:-- 让人以为坏了，
-   * 要说清楚「时长由服务器识别」——服务端会用 ffprobe 补上真值。
+   * 用户选了一段录音。
+   * 时长获取顺序：自带的字节解析 → <audio> 元数据 → **认清显示不出，把计时器隐藏掉**。
+   * 最后那种情况不再显示 `--:--`：一个破折号看不出任何信息，只让人以为坏了。
    */
   function usePickedFile(file) {
     var url = URL.createObjectURL(file)
-    var probe = new Audio()
-    probe.preload = 'metadata'
 
-    var settle = function (dur) {
+    durationFromBytes(file).then(function (d) {
+      return d > 0 ? d : durationFromAudio(url)
+    }).then(function (dur) {
       state.rec = { recorder: null, stream: null, chunks: [], blob: file, durSec: dur, url: url }
+
       if (dur > 0) {
+        $('timer').hidden = false
         $('timer').textContent = mmss(dur)
         $('timer-note').hidden = true
       } else {
-        $('timer').textContent = '--:--'
-        $('timer-note').hidden = false
-        $('timer-note').textContent = '这个格式浏览器读不出时长（amr 常见），发送后由服务器识别'
+        $('timer').hidden = true
+        $('timer-note').hidden = true
       }
+
       $('btn-send').disabled = false
       $('btn-preview').hidden = false
       $('btn-preview').textContent = '先听一遍'
       toast('已选好，可以发送', true)
-    }
-
-    probe.onloadedmetadata = function () {
-      settle(isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 0)
-    }
-    probe.onerror = function () { settle(0) }
-    probe.src = url
+    })
   }
 
   /**
@@ -255,6 +279,7 @@
   function startRec() {
     $('btn-preview').hidden = true
     $('timer-note').hidden = true
+    $('timer').hidden = false
     if (state.previewAudio) {
       try { state.previewAudio.pause() } catch (e) {}
       state.previewAudio = null
@@ -446,6 +471,7 @@
     }).then(function () {
       if (st.url) URL.revokeObjectURL(st.url)
       state.rec = null
+      $('timer').hidden = false
       $('timer').textContent = '00:00'
       $('timer-note').hidden = true
       $('btn-rec').className = 'record'

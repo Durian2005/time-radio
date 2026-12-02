@@ -87,6 +87,7 @@ const STATIC_FILES = {
   '/h5/index.html': 'index.html',
   '/h5/app.js': 'app.js',
   '/h5/wav.js': 'wav.js',
+  '/h5/audio-meta.js': 'audio-meta.js',
   '/h5/app.css': 'app.css'
 }
 const STATIC_MIME = {
