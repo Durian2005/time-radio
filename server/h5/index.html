@@ -10,6 +10,12 @@
 <body>
 <main id="app">
 
+  <!-- 返回条：除绑定页外都显示。没有它，手机返回键 = 退出网页 -->
+  <div class="nav" id="nav" hidden>
+    <button id="btn-back" class="back" type="button">‹ 返回</button>
+    <span id="nav-title" class="nav-title"></span>
+  </div>
+
   <!-- ① 绑定：拿老人端屏幕上的 6 位码进来 -->
   <section id="view-bind" class="view">
     <h1>加入这台收音机</h1>
@@ -35,29 +41,27 @@
   <!-- ② 录音 -->
   <section id="view-record" class="view" hidden>
     <h1>留一段话</h1>
-    <p class="hint">老人下次开机时，会听到「您女儿留了段话」。最长 60 秒。</p>
+    <p class="hint">老人下次开机就会听到。最长 60 秒。</p>
 
     <div class="timer" id="timer">00:00</div>
+    <div class="hint" id="timer-note" hidden style="text-align:center;margin:-14px 0 18px"></div>
     <button id="btn-rec" class="record">按下开始录音</button>
 
-    <!-- http:// 下浏览器不给麦克风（非安全上下文），只能用系统录音机录完再选进来 -->
-    <div id="fallback" hidden>
-      <p class="hint" style="margin-top:18px">
-        这个地址不是 https，浏览器不允许网页直接录音。<br>
-        请用手机自带的录音机录一段，再从文件里选进来。
-      </p>
-      <input id="file" type="file" accept="audio/*" hidden>
-      <button id="btn-file" class="record">用手机录音机录一段</button>
-    </div>
+    <!-- 选文件入口**永远都在**：不能因为探测到麦克风就把它藏起来。
+         探测会骗人（部分浏览器对私有网段判定不一致），而用户只看到"入口没了"。 -->
+    <p class="hint" id="fallback-hint" hidden style="margin-top:18px"></p>
+    <input id="file" type="file" accept="audio/*" hidden>
+    <button id="btn-file" class="link">或者选一段录音</button>
 
     <button id="btn-send" class="primary" disabled>发送</button>
+    <button id="btn-preview" class="link" hidden>先听一遍</button>
     <button id="btn-goto-list" class="link">看已发的留言</button>
   </section>
 
   <!-- ③ 列表 -->
   <section id="view-list" class="view" hidden>
     <h1>已发的留言</h1>
-    <p class="hint">这里只显示「已送达」。老人听没听，不会告诉你——这是有意的。</p>
+    <p class="hint">只显示「已送达」。老人听没听，不会告诉你。</p>
 
     <ul id="items" class="items"></ul>
     <button id="btn-goto-record" class="primary">再录一段</button>
@@ -65,6 +69,8 @@
 
   <div id="toast" class="toast" hidden></div>
 </main>
+<script src="/h5/wav.js"></script>
+<script src="/h5/audio-meta.js"></script>
 <script src="/h5/app.js"></script>
 </body>
 </html>
