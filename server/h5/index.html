@@ -46,14 +46,12 @@
     <div class="timer" id="timer">00:00</div>
     <button id="btn-rec" class="record">按下开始录音</button>
 
-    <!-- http:// 下浏览器不给麦克风（非安全上下文），只能用系统录音机录完再选进来 -->
+    <!-- http:// 下浏览器不给麦克风（非安全上下文），只能用系统录音机或已有文件 -->
     <div id="fallback" hidden>
-      <p class="hint" style="margin-top:18px">
-        这个地址不是 https，浏览器不允许网页直接录音。<br>
-        请用手机自带的录音机录一段，再从文件里选进来。
-      </p>
+      <p class="hint" id="fallback-hint" style="margin-top:18px"></p>
       <input id="file" type="file" accept="audio/*" hidden>
-      <button id="btn-file" class="record">用手机录音机录一段</button>
+      <button id="btn-file" class="record">选择一个音频文件</button>
+      <p class="hint" id="fallback-tip" style="margin-top:10px"></p>
     </div>
 
     <button id="btn-send" class="primary" disabled>发送</button>

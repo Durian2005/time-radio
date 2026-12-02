@@ -160,7 +160,12 @@ function saveVoice(buf, contentType, durSec, role) {
   const mime = String(contentType || '').split(';')[0].trim().toLowerCase()
   const ext = MIME_EXT[mime]
   if (!ext) {
-    return { ok: false, status: 415, error: '不支持的音频格式：' + (mime || '未声明'), supported: Object.keys(MIME_EXT) }
+    return {
+      ok: false,
+      status: 415,
+      error: '这个格式不支持（' + (mime || '未声明') + '）：请导出成 m4a / mp3，或用浏览器直接录音',
+      supported: Object.keys(MIME_EXT)
+    }
   }
   if (!buf || !buf.length) return { ok: false, status: 400, error: '音频是空的' }
 
@@ -449,6 +454,11 @@ async function handle(req, res, u) {
       return json(res, 413, { error: '录音超过 ' + MAX_SEC + ' 秒' }), true
     }
     const r = saveVoice(buf, req.headers['content-type'], durSec, me.role)
+    // 现场排查用：手机上"录了但没到"最常见的原因是格式不被接受，
+    // 没有这行日志就只能靠猜。
+    console.log('[voice] ' + buf.length + ' 字节 type=' + (req.headers['content-type'] || '-') +
+      ' dur=' + (req.headers['x-dur-sec'] || '-') + ' from=' + me.role +
+      ' → ' + (r.ok ? '已保存 ' + r.id : '拒绝：' + r.error))
     if (!r.ok) return json(res, r.status, r), true
     return json(res, 200, r), true
   }
