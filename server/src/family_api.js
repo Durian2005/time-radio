@@ -409,6 +409,45 @@ async function transcodeToMp3(id) {
   }
 }
 
+function ffprobePath() {
+  const ff = ffmpegPath()
+  if (/ffmpeg(\.exe)?$/i.test(ff)) return ff.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1')
+  return process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe'
+}
+
+/**
+ * 用 ffprobe 读时长（秒）。读不到返回 0，绝不抛。
+ *
+ * 为什么需要它：浏览器解不开 amr，`<audio>` 拿不到 duration，
+ * 前端只能显示 --:--、X-Dur-Sec 传 0。而服务端有 ffmpeg，能读到真值。
+ * 让列表里显示 00:09 而不是 00:00，靠的就是这一步。
+ */
+function probeDurationSec(file) {
+  return new Promise(resolve => {
+    let settled = false
+    const done = v => { if (!settled) { settled = true; resolve(v) } }
+    let p
+    try {
+      p = spawn(ffprobePath(), [
+        '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file
+      ], { windowsHide: true })
+    } catch (e) {
+      return done(0)
+    }
+    let out = ''
+    p.stdout.on('data', d => { out += d.toString() })
+    p.on('error', () => done(0))
+    p.on('close', () => {
+      const n = parseFloat(String(out).trim())
+      done(Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : 0)
+    })
+    setTimeout(() => {
+      try { p.kill() } catch (e) {}
+      done(0)
+    }, 8000).unref()
+  })
+}
+
 // ---------------------------------------------------------------------------
 // HTTP 小工具（本模块自足，不依赖 gen_scheduler 的内部函数）
 // ---------------------------------------------------------------------------
@@ -594,6 +633,17 @@ async function handle(req, res, u) {
         ' → 拒绝：' + r.error)
       return json(res, r.status, r), true
     }
+    // 前端读不出时长时（amr 就是这样）用 ffprobe 补：必须在转码前读原文件
+    let durFixed = 0
+    const hit0 = findVoice(r.id)
+    if (hit0 && !(hit0.meta.durSec > 0)) {
+      const d = await probeDurationSec(hit0.file)
+      if (d > 0) {
+        updateVoice(r.id, { durSec: d })
+        durFixed = d
+      }
+    }
+
     // 统一转码：所有格式都收下，能转就转成 mp3（没 ffmpeg 时如实标记）
     const t = await transcodeToMp3(r.id)
     console.log('[voice] ' + buf.length + ' 字节 type=' + (req.headers['content-type'] || '-') +
@@ -603,6 +653,7 @@ async function handle(req, res, u) {
       ok: true,
       id: r.id,
       createdAt: r.createdAt,
+      durSec: durFixed || (hit0 ? hit0.meta.durSec : 0),
       transcoded: !!(t.ok && !t.skipped),
       transcodeNote: t.ok ? (t.skipped ? '' : '已转成 mp3') : t.reason
     }), true
@@ -654,6 +705,7 @@ module.exports = {
   ensureElderToken,
   PLAYABLE_EXT,
   probeFfmpeg,
+  probeDurationSec,
   transcodeToMp3,
   updateVoice
 }

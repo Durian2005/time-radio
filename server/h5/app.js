@@ -195,7 +195,11 @@
     return typeof MediaRecorder !== 'undefined'
   }
 
-  /** 用户从系统录音机里选了一段：用 <audio> 读出时长，再交给上传 */
+  /**
+   * 用户从系统录音机里选了一段：先用 <audio> 试着读时长。
+   * 读不出来是常态（amr 浏览器根本解不开），这时不要只丢一个 --:-- 让人以为坏了，
+   * 要说清楚「时长由服务器识别」——服务端会用 ffprobe 补上真值。
+   */
   function usePickedFile(file) {
     var url = URL.createObjectURL(file)
     var probe = new Audio()
@@ -203,8 +207,17 @@
 
     var settle = function (dur) {
       state.rec = { recorder: null, stream: null, chunks: [], blob: file, durSec: dur, url: url }
-      $('timer').textContent = dur ? mmss(dur) : '--:--'
+      if (dur > 0) {
+        $('timer').textContent = mmss(dur)
+        $('timer-note').hidden = true
+      } else {
+        $('timer').textContent = '--:--'
+        $('timer-note').hidden = false
+        $('timer-note').textContent = '这个格式浏览器读不出时长（amr 常见），发送后由服务器识别'
+      }
       $('btn-send').disabled = false
+      $('btn-preview').hidden = false
+      $('btn-preview').textContent = '先听一遍'
       toast('已选好，可以发送', true)
     }
 
@@ -241,6 +254,7 @@
 
   function startRec() {
     $('btn-preview').hidden = true
+    $('timer-note').hidden = true
     if (state.previewAudio) {
       try { state.previewAudio.pause() } catch (e) {}
       state.previewAudio = null
@@ -433,6 +447,7 @@
       if (st.url) URL.revokeObjectURL(st.url)
       state.rec = null
       $('timer').textContent = '00:00'
+      $('timer-note').hidden = true
       $('btn-rec').className = 'record'
       $('btn-rec').textContent = '按下开始录音'
       $('btn-send').disabled = true

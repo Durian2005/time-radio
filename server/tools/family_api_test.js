@@ -322,6 +322,11 @@ async function httpTests(base) {
     eq(meta.needsTranscode, true, '元数据记下"需要转码"')
     ok(/ffmpeg/.test(meta.transcodeError || ''), '并且记下原因（含 ffmpeg 字样）')
   }
+
+  // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
+  // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
+  const d0 = await fapi.probeDurationSec('D:/definitely/not/here.amr')
+  eq(d0, 0, 'ffprobe 读不到文件 → 返回 0，不抛错')
 }
 
 // ===========================================================================
