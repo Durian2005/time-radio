@@ -449,6 +449,23 @@ function probeDurationSec(file) {
   })
 }
 
+/**
+ * 补齐一条留言的元数据：缺时长就用 ffprobe 读。
+ * 历史上传的记录（前端当时读不出 amr 时长）durSec 是 0，这里顺手修好。
+ */
+async function ensureMeta(id) {
+  const hit = findVoice(id)
+  if (!hit) return null
+  if (!(hit.meta.durSec > 0)) {
+    const d = await probeDurationSec(hit.file)
+    if (d > 0) {
+      updateVoice(id, { durSec: d })
+      return findVoice(id) || hit
+    }
+  }
+  return hit
+}
+
 // ---------------------------------------------------------------------------
 // HTTP 小工具（本模块自足，不依赖 gen_scheduler 的内部函数）
 // ---------------------------------------------------------------------------
@@ -678,8 +695,21 @@ async function handle(req, res, u) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
     const me = auth(req, u)
     if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
-    const hit = findVoice(mv[1])
+
+    let hit = await ensureMeta(mv[1])
     if (!hit) return json(res, 404, { error: '没有这条语音' }), true
+
+    // 懒迁移：历史上传（服务器还没装 ffmpeg 时）存的是 amr/webm，
+    // 浏览器放不出来。这里在读的时候补转一次，转完再发，
+    // 用户不需要重新上传，也不用跑迁移脚本。
+    if (!PLAYABLE_EXT.has(hit.meta.ext)) {
+      const t = await transcodeToMp3(hit.meta.id)
+      if (t.ok && !t.skipped) {
+        hit = findVoice(mv[1]) || hit
+        console.log('[voice] 播放时补转 ' + hit.meta.id + ' → mp3')
+      }
+    }
+
     serveFile(req, res, hit.file, EXT_MIME[hit.meta.ext])
     return true
   }

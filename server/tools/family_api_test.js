@@ -247,6 +247,10 @@ async function httpTests(base) {
   const amrJ = await amr.json()
   ok(/^[a-f0-9]{8}$/.test(amrJ.id), 'amr 也拿到 id')
 
+  // 播放老格式：服务端会尝试按需补转；没有 ffmpeg 时必须原样返回而不是 500/挂死
+  const amrGet = await fetch(base + '/voice/' + amrJ.id, { headers: H })
+  eq(amrGet.status, 200, 'amr 记录仍可取回（缺 ffmpeg 时按原样发）')
+
   // 未知格式也收；没有 ffmpeg 的机器上要如实返回"未转码"
   const oddType = await fetch(base + '/voice', {
     method: 'POST',
