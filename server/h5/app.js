@@ -533,16 +533,27 @@
     }
     $('btn-rec').onclick = toggleRec
 
-    // 不能网页录音（http + 局域网 IP 就是这样）→ 换成「系统录音机 + 选文件」
+    // 不能网页录音（http + 局域网 IP 就是这样）→ 换成「选文件」这条路。
+    // 文案要分设备：电脑上没有"手机录音机"，写错会让人不知道点它干什么。
     if (!canRecordInline()) {
+      var isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent)
       $('btn-rec').hidden = true
       $('fallback').hidden = false
+      if (isMobile) {
+        $('fallback-hint').innerHTML = '这个地址不是 https，浏览器不允许网页直接录音。<br>请用手机自带的录音机录一段、保存好，再从这里选进来。'
+        $('btn-file').textContent = '用手机录音机录一段'
+        $('fallback-tip').textContent = '选好之后会出现「先听一遍」，确认没问题再发送。'
+      } else {
+        $('fallback-hint').textContent = '这个地址不是 https，浏览器不允许网页直接调用麦克风。可以选一个电脑里的音频文件上传。'
+        $('btn-file').textContent = '选择一个音频文件'
+        $('fallback-tip').textContent = '支持 mp3 / m4a / wav / webm。想直接在电脑上录音，请用 localhost 打开本机服务。'
+      }
       $('btn-file').onclick = function () { $('file').click() }
       $('file').onchange = function () {
         var f = this.files && this.files[0]
         if (!f) return
         if (f.size > 5 * 1024 * 1024) {
-          toast('这段录音太大（超过 5MB），录短一点')
+          toast('这段录音太大（超过 5MB），换短一点的')
           this.value = ''
           return
         }
