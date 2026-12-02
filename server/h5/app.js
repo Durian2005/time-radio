@@ -231,23 +231,39 @@
   function usePickedFile(file) {
     var url = URL.createObjectURL(file)
 
-    durationFromBytes(file).then(function (d) {
-      return d > 0 ? d : durationFromAudio(url)
-    }).then(function (dur) {
-      state.rec = { recorder: null, stream: null, chunks: [], blob: file, durSec: dur, url: url }
+    // 两个信号分开取：
+    //   byteDur  —— 自己算的时长（amr / wav 都能算，哪怕放不出来）
+    //   audioDur —— 浏览器能不能真的解出元数据（>0 说明这格式本机能放）
+    durationFromBytes(file).then(function (byteDur) {
+      return durationFromAudio(url).then(function (audioDur) {
+        return { byteDur: byteDur, audioDur: audioDur }
+      })
+    }).then(function (r) {
+      var dur = r.byteDur > 0 ? r.byteDur : r.audioDur
+      var canPlayLocal = r.audioDur > 0
+
+      state.rec = { recorder: null, stream: null, chunks: [], blob: file, durSec: dur, url: url, canPlay: canPlayLocal }
 
       if (dur > 0) {
         $('timer').hidden = false
         $('timer').textContent = mmss(dur)
-        $('timer-note').hidden = true
       } else {
         $('timer').hidden = true
+      }
+
+      // amr 这类格式浏览器解不开，给「先听一遍」只会点了没声音。
+      // 干脆不给这个按钮，说清楚"发送后服务器会转码，到时候在列表里听"。
+      if (canPlayLocal) {
+        $('btn-preview').hidden = false
+        $('btn-preview').textContent = '先听一遍'
         $('timer-note').hidden = true
+      } else {
+        $('btn-preview').hidden = true
+        $('timer-note').hidden = false
+        $('timer-note').textContent = '这个格式本机放不出（amr 常见）。发送后服务器会转成 mp3，到列表里就能听'
       }
 
       $('btn-send').disabled = false
-      $('btn-preview').hidden = false
-      $('btn-preview').textContent = '先听一遍'
       toast('已选好，可以发送', true)
     })
   }
