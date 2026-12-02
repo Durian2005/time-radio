@@ -26,6 +26,7 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { spawn } = require('child_process')
 const store = require('./local_store')
 
 const DATA = store.DATA
@@ -42,7 +43,11 @@ const MAX_BYTES = 5 * 1024 * 1024
 const MAX_SEC = 60
 const JOIN_RATE = { max: 6, windowMs: 60 * 1000 }
 
-// 只收这几种容器。认不出来就拒，不要存成 .bin 让后面播放时才发现
+// 收下**所有**格式，不再用白名单卡人。
+// 理由：安卓系统录音机默认出 amr，iOS 出 m4a，浏览器出 webm/wav ——
+// 让用户在手机上找"能导出 m4a 的录音机"是不现实的。
+// 真正的统一放在服务端：有 ffmpeg 就一律转 mp3（见 transcodeToMp3）。
+// 认不出的容器先按 .bin 存，交给 ffmpeg 去嗅探。
 const MIME_EXT = {
   'audio/mpeg': 'mp3',
   'audio/mp3': 'mp3',
@@ -52,14 +57,28 @@ const MIME_EXT = {
   'audio/webm': 'webm',
   'audio/ogg': 'ogg',
   'audio/wav': 'wav',
-  'audio/x-wav': 'wav'
+  'audio/x-wav': 'wav',
+  'audio/amr': 'amr',
+  'audio/x-amr': 'amr',
+  'audio/3gpp': '3gp',
+  'audio/3gpp2': '3g2',
+  'audio/flac': 'flac',
+  'audio/x-flac': 'flac',
+  'application/octet-stream': 'bin'
 }
+// 这些容器小程序播放器认，不用转码
+const PLAYABLE_EXT = new Set(['mp3', 'm4a', 'aac', 'wav', 'ogg'])
 const EXT_MIME = {
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
   webm: 'audio/webm',
   ogg: 'audio/ogg',
-  wav: 'audio/wav'
+  wav: 'audio/wav',
+  amr: 'audio/amr',
+  '3gp': 'audio/3gpp',
+  '3g2': 'audio/3gpp2',
+  flac: 'audio/flac',
+  bin: 'application/octet-stream'
 }
 
 const STATIC_FILES = {
@@ -158,15 +177,8 @@ function members() {
 /** 存一条语音。buf 是原始字节，认不出容器就拒绝 */
 function saveVoice(buf, contentType, durSec, role) {
   const mime = String(contentType || '').split(';')[0].trim().toLowerCase()
-  const ext = MIME_EXT[mime]
-  if (!ext) {
-    return {
-      ok: false,
-      status: 415,
-      error: '这个格式不支持（' + (mime || '未声明') + '）：请导出成 m4a / mp3，或用浏览器直接录音',
-      supported: Object.keys(MIME_EXT)
-    }
-  }
+  // 认不出就存 .bin，不再拒收 —— 拒收的后果是用户在手机上根本没路可走
+  const ext = MIME_EXT[mime] || 'bin'
   if (!buf || !buf.length) return { ok: false, status: 400, error: '音频是空的' }
 
   ensureDir(VOICE_DIR)
@@ -209,7 +221,11 @@ function listVoices(limit) {
       bytes: v.bytes,
       from: v.from,
       fromLabel: ROLE_LABEL[v.from] || v.from,
-      playable: EXT_MIME[v.ext] || 'application/octet-stream'
+      playable: EXT_MIME[v.ext] || 'application/octet-stream',
+      // 转码状态：没转成的让前端标一句，别让老人那边点开没声音
+      transcoded: !!v.transcoded,
+      needsTranscode: !!v.needsTranscode,
+      transcodeError: v.transcodeError || ''
     }))
 }
 
@@ -272,6 +288,125 @@ function ensureElderToken() {
   meta.tokens.push(rec)
   writeMeta(meta)
   return rec.token
+}
+
+// ---------------------------------------------------------------------------
+// 服务端统一转码：所有格式 → mp3
+// ---------------------------------------------------------------------------
+// 为什么放在服务端：浏览器给不出 mp3 编码器、也解不了 amr；
+// 小程序播放器不认 amr/webm。三端唯一能"统一"的地方就是这里。
+//
+// 没有 ffmpeg 时不假装成功：标 needsTranscode + transcodeError，
+// 列表里能看出来，而不是让老人那边点开没声音还查不出原因。
+let ffmpegOk = null
+
+function ffmpegPath() {
+  return process.env.FFMPEG || 'ffmpeg'
+}
+
+/** 探测一次并缓存。装好 ffmpeg 后重启服务即可生效 */
+function probeFfmpeg() {
+  if (ffmpegOk !== null) return Promise.resolve(ffmpegOk)
+  return new Promise(resolve => {
+    let done = false
+    const finish = ok => {
+      if (done) return
+      done = true
+      ffmpegOk = ok
+      resolve(ok)
+    }
+    let p
+    try {
+      p = spawn(ffmpegPath(), ['-version'], { windowsHide: true })
+    } catch (e) {
+      return finish(false)
+    }
+    p.on('error', () => finish(false))
+    p.on('close', code => finish(code === 0))
+    setTimeout(() => {
+      try { p.kill() } catch (e) {}
+      finish(false)
+    }, 3000).unref()
+  })
+}
+
+function runFfmpeg(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(ffmpegPath(), args, { windowsHide: true })
+    let err = ''
+    p.stderr.on('data', d => { err += d.toString() })
+    const t = setTimeout(() => {
+      try { p.kill() } catch (e) {}
+      reject(new Error('转码超时'))
+    }, timeoutMs || 20000)
+    p.on('error', e => { clearTimeout(t); reject(e) })
+    p.on('close', code => {
+      clearTimeout(t)
+      if (code === 0) return resolve()
+      // 截尾不截头：有用的信息在最后两行，前面全是 ffmpeg 的横幅
+      const tail = err.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ')
+      reject(new Error('ffmpeg 失败：' + tail.slice(0, 200)))
+    })
+  })
+}
+
+/** 改一条留言的元数据（只用于转码结果回写） */
+function updateVoice(id, patch) {
+  const meta = readMeta()
+  const v = meta.voices.find(x => x.id === id)
+  if (!v) return null
+  Object.assign(v, patch)
+  writeMeta(meta)
+  return v
+}
+
+/**
+ * 把一条留言转成 mp3（单声道 / 16kHz / 48kbps，和 build_episode 那条链一致）。
+ * 已经是可播格式就直接返回，不重复转。
+ */
+async function transcodeToMp3(id) {
+  const hit = findVoice(id)
+  if (!hit) return { ok: false, skipped: true, reason: '没有这条语音' }
+  if (PLAYABLE_EXT.has(hit.meta.ext)) {
+    return { ok: true, skipped: true, reason: '已经是可播格式' }
+  }
+
+  const avail = await probeFfmpeg()
+  if (!avail) {
+    updateVoice(id, { needsTranscode: true, transcodeError: '服务器没装 ffmpeg' })
+    return {
+      ok: false,
+      skipped: true,
+      reason: '文件已存下，但服务器没装 ffmpeg，暂时转不了码（设置 FFMPEG 环境变量后重启即可）'
+    }
+  }
+
+  const dst = path.join(VOICE_DIR, id + '.mp3')
+  try {
+    await runFfmpeg([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', hit.file,
+      '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '48k',
+      dst
+    ], 20000)
+    const size = fs.statSync(dst).size
+    updateVoice(id, {
+      ext: 'mp3',
+      mime: 'audio/mpeg',
+      bytes: size,
+      transcoded: true,
+      needsTranscode: false,
+      transcodeError: ''
+    })
+    if (hit.file !== dst) {
+      try { fs.unlinkSync(hit.file) } catch (e) {}
+    }
+    return { ok: true, skipped: false, bytes: size }
+  } catch (e) {
+    try { if (fs.existsSync(dst)) fs.unlinkSync(dst) } catch (e2) {}
+    updateVoice(id, { needsTranscode: true, transcodeError: e.message })
+    return { ok: false, skipped: false, reason: e.message }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -454,13 +589,23 @@ async function handle(req, res, u) {
       return json(res, 413, { error: '录音超过 ' + MAX_SEC + ' 秒' }), true
     }
     const r = saveVoice(buf, req.headers['content-type'], durSec, me.role)
-    // 现场排查用：手机上"录了但没到"最常见的原因是格式不被接受，
-    // 没有这行日志就只能靠猜。
+    if (!r.ok) {
+      console.log('[voice] ' + buf.length + ' 字节 type=' + (req.headers['content-type'] || '-') +
+        ' → 拒绝：' + r.error)
+      return json(res, r.status, r), true
+    }
+    // 统一转码：所有格式都收下，能转就转成 mp3（没 ffmpeg 时如实标记）
+    const t = await transcodeToMp3(r.id)
     console.log('[voice] ' + buf.length + ' 字节 type=' + (req.headers['content-type'] || '-') +
       ' dur=' + (req.headers['x-dur-sec'] || '-') + ' from=' + me.role +
-      ' → ' + (r.ok ? '已保存 ' + r.id : '拒绝：' + r.error))
-    if (!r.ok) return json(res, r.status, r), true
-    return json(res, 200, r), true
+      ' → 已保存 ' + r.id + '；转码：' + (t.ok ? (t.skipped ? '无需转码' : '已转 mp3') : '未转（' + t.reason + '）'))
+    return json(res, 200, {
+      ok: true,
+      id: r.id,
+      createdAt: r.createdAt,
+      transcoded: !!(t.ok && !t.skipped),
+      transcodeNote: t.ok ? (t.skipped ? '' : '已转成 mp3') : t.reason
+    }), true
   }
 
   if (p === '/voice/list') {
@@ -506,5 +651,9 @@ module.exports = {
   findVoice,
   pendingVoices,
   markInserted,
-  ensureElderToken
+  ensureElderToken,
+  PLAYABLE_EXT,
+  probeFfmpeg,
+  transcodeToMp3,
+  updateVoice
 }

@@ -477,8 +477,10 @@
         r2.className = 'row2'
         var meta = document.createElement('span')
         meta.className = 'meta'
-        // 只有「已送达」。不显示、也拿不到「老人听没听」
         meta.textContent = mmss(it.durSec) + ' · 已送达'
+        // 没转成 mp3 的（比如 amr 碰上没装 ffmpeg 的服务器）必须标出来，
+        // 否则子女以为送到了，老人那头点开没声音
+        if (it.needsTranscode) meta.textContent += ' · 待转码'
         var play = document.createElement('button')
         play.className = 'play'
         play.textContent = '听一遍'

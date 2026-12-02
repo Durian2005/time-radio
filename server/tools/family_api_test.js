@@ -80,7 +80,10 @@ console.log('\n[B] 令牌校验')
 
 console.log('\n[C] 录音落盘')
 {
-  eq(fapi.saveVoice(WEBM, 'audio/flac', 10, 'daughter').status, 415, '不认识的容器被拒（不存成 .bin）')
+  // 设计变更：不再用白名单卡人（安卓录音机默认出 amr），认不出就存 .bin 交给 ffmpeg
+  const odd = fapi.saveVoice(WEBM, 'audio/x-something-weird', 10, 'daughter')
+  ok(odd.ok === true, '认不出声明的容器也照收，不拒人')
+  eq(fapi.findVoice(odd.id).meta.ext, 'bin', '认不出的先按 .bin 存，等 ffmpeg 嗅探')
   eq(fapi.saveVoice(Buffer.alloc(0), 'audio/webm', 10, 'daughter').status, 400, '空音频被拒')
 
   const r = fapi.saveVoice(WEBM, 'audio/webm;codecs=opus', 28.4, 'daughter')
@@ -234,12 +237,26 @@ async function httpTests(base) {
   })
   eq(tooLong.status, 413, '超过 60 秒被拒（413）')
 
-  const wrongType = await fetch(base + '/voice', {
+  // amr 是安卓录音机的默认格式，必须收得下（这是这次改动的直接原因）
+  const amr = await fetch(base + '/voice', {
     method: 'POST',
-    headers: Object.assign({ 'Content-Type': 'audio/flac' }, H),
+    headers: Object.assign({ 'Content-Type': 'audio/amr', 'X-Dur-Sec': '6' }, H),
     body: WEBM
   })
-  eq(wrongType.status, 415, '不支持的容器被拒（415）')
+  eq(amr.status, 200, 'amr 上传被接受（200）')
+  const amrJ = await amr.json()
+  ok(/^[a-f0-9]{8}$/.test(amrJ.id), 'amr 也拿到 id')
+
+  // 未知格式也收；没有 ffmpeg 的机器上要如实返回"未转码"
+  const oddType = await fetch(base + '/voice', {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'audio/x-weird' }, H),
+    body: WEBM
+  })
+  eq(oddType.status, 200, '未知容器也照收（不再是 415）')
+  const oddJ = await oddType.json()
+  eq(oddJ.transcoded, false, '这台机器没有 ffmpeg，如实返回 transcoded=false')
+  ok(typeof oddJ.transcodeNote === 'string', '并且给出说明（transcodeNote）')
 
   // 列表
   const list = await fetch(base + '/voice/list', { headers: H })
@@ -286,6 +303,25 @@ async function httpTests(base) {
 
   eq((await fetch(base + '/voice/deadbeef', { headers: H })).status, 404, '不存在的音频 → 404')
   eq((await fetch(base + '/voice/not-an-id', { headers: H })).status, 404, '非法 id → 404')
+
+  // 转码：可播格式不重复转；不可播且没 ffmpeg 时要如实标记，不许假装成功
+  const pwav = fapi.saveVoice(Buffer.from('fake-wav-bytes'), 'audio/wav', 3, 'son')
+  const t1 = await fapi.transcodeToMp3(pwav.id)
+  eq(t1.ok, true, '可播格式（wav）不需要转码')
+  eq(t1.skipped, true, '可播格式标记为 skipped')
+
+  const pamr = fapi.saveVoice(Buffer.from('fake-amr-bytes'), 'audio/amr', 4, 'son')
+  const avail = await fapi.probeFfmpeg()
+  const t2 = await fapi.transcodeToMp3(pamr.id)
+  if (avail) {
+    ok(typeof t2.ok === 'boolean', '有 ffmpeg：执行转码（fake amr 会失败，但不抛异常）')
+  } else {
+    eq(t2.ok, false, '没有 ffmpeg：转码返回失败但服务不炸')
+    eq(t2.skipped, true, '没有 ffmpeg：标记 skipped')
+    const meta = fapi.findVoice(pamr.id).meta
+    eq(meta.needsTranscode, true, '元数据记下"需要转码"')
+    ok(/ffmpeg/.test(meta.transcodeError || ''), '并且记下原因（含 ffmpeg 字样）')
+  }
 }
 
 // ===========================================================================
