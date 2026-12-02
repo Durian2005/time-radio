@@ -533,32 +533,35 @@
     }
     $('btn-rec').onclick = toggleRec
 
-    // 不能网页录音（http + 局域网 IP 就是这样）→ 换成「选文件」这条路。
-    // 文案要分设备：电脑上没有"手机录音机"，写错会让人不知道点它干什么。
-    if (!canRecordInline()) {
-      var isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent)
-      $('btn-rec').hidden = true
-      $('fallback').hidden = false
-      if (isMobile) {
-        $('fallback-hint').innerHTML = '这个地址不是 https，浏览器不允许网页直接录音。<br>请用手机自带的录音机录一段、保存好，再从这里选进来。'
-        $('btn-file').textContent = '用手机录音机录一段'
-        $('fallback-tip').textContent = '选好之后会出现「先听一遍」，确认没问题再发送。'
-      } else {
-        $('fallback-hint').textContent = '这个地址不是 https，浏览器不允许网页直接调用麦克风。可以选一个电脑里的音频文件上传。'
-        $('btn-file').textContent = '选择一个音频文件'
-        $('fallback-tip').textContent = '支持 mp3 / m4a / wav / webm。想直接在电脑上录音，请用 localhost 打开本机服务。'
-      }
-      $('btn-file').onclick = function () { $('file').click() }
-      $('file').onchange = function () {
-        var f = this.files && this.files[0]
-        if (!f) return
-        if (f.size > 5 * 1024 * 1024) {
-          toast('这段录音太大（超过 5MB），换短一点的')
-          this.value = ''
-          return
-        }
-        usePickedFile(f)
+    // 选文件入口**无条件绑定、永远可见**。
+    // 之前写成「只有 canRecordInline() 为 false 才显示」，结果探测一判错
+    // （部分浏览器对私有网段的 isSecureContext 判定不一致），用户在手机上就找不到上传入口。
+    // 探测只用来决定「录音键显不显示」，不能用来决定「上传入口给不给」。
+    var isMobile = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent)
+    var inline = canRecordInline()
+    $('btn-rec').hidden = !inline
+    $('btn-file').onclick = function () { $('file').click() }
+    $('file').onchange = function () {
+      var f = this.files && this.files[0]
+      if (!f) return
+      if (f.size > 5 * 1024 * 1024) {
+        toast('这段录音太大（超过 5MB），换短一点的')
         this.value = ''
+        return
+      }
+      usePickedFile(f)
+      this.value = ''
+    }
+    if (inline) {
+      $('btn-file').textContent = '或者从文件里选一段'
+    } else {
+      $('fallback-hint').hidden = false
+      if (isMobile) {
+        $('fallback-hint').innerHTML = '这个地址不是 https，网页不能直接录音。<br>用手机自带的录音机录一段、保存好，再从下面选进来。'
+        $('btn-file').textContent = '用手机录音机录一段（选文件）'
+      } else {
+        $('fallback-hint').textContent = '这个地址不是 https，网页不能直接调用麦克风。可以选一个电脑里的音频文件。'
+        $('btn-file').textContent = '选择一个音频文件'
       }
     }
     $('btn-send').onclick = sendRec

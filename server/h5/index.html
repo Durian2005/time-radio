@@ -46,13 +46,11 @@
     <div class="timer" id="timer">00:00</div>
     <button id="btn-rec" class="record">按下开始录音</button>
 
-    <!-- http:// 下浏览器不给麦克风（非安全上下文），只能用系统录音机或已有文件 -->
-    <div id="fallback" hidden>
-      <p class="hint" id="fallback-hint" style="margin-top:18px"></p>
-      <input id="file" type="file" accept="audio/*" hidden>
-      <button id="btn-file" class="record">选择一个音频文件</button>
-      <p class="hint" id="fallback-tip" style="margin-top:10px"></p>
-    </div>
+    <!-- 选文件入口**永远都在**：不能因为探测到麦克风就把它藏起来。
+         探测会骗人（部分浏览器对私有网段判定不一致），而用户只看到"入口没了"。 -->
+    <p class="hint" id="fallback-hint" hidden style="margin-top:18px"></p>
+    <input id="file" type="file" accept="audio/*" hidden>
+    <button id="btn-file" class="link">或者从文件里选一段</button>
 
     <button id="btn-send" class="primary" disabled>发送</button>
     <button id="btn-preview" class="link" hidden>先听一遍</button>
