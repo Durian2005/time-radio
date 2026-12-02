@@ -252,7 +252,7 @@
       }
 
       // amr 这类格式浏览器解不开，给「先听一遍」只会点了没声音。
-      // 干脆不给这个按钮，说清楚"发送后服务器会转码，到时候在列表里听"。
+      // 干脆不给这个按钮，用一句话说清"发出去就能听"。
       if (canPlayLocal) {
         $('btn-preview').hidden = false
         $('btn-preview').textContent = '先听一遍'
@@ -260,7 +260,7 @@
       } else {
         $('btn-preview').hidden = true
         $('timer-note').hidden = false
-        $('timer-note').textContent = '这个格式本机放不出（amr 常见）。发送后服务器会转成 mp3，到列表里就能听'
+        $('timer-note').textContent = '这段本机放不了，发出去就能听。'
       }
 
       $('btn-send').disabled = false
@@ -301,11 +301,11 @@
       state.previewAudio = null
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      return toast('这个浏览器不支持录音，换微信或系统浏览器试试')
+      return toast('这里不能直接在网页上录，用下面的方式选一段')
     }
     var useWav = canRecordWav()
     if (!useWav && typeof MediaRecorder === 'undefined') {
-      return toast('这个浏览器不支持录音')
+      return toast('这里不能直接在网页上录，用下面的方式选一段')
     }
 
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
@@ -334,8 +334,8 @@
       $('timer').textContent = '00:00'
     }).catch(function (e) {
       var msg = e && e.name === 'NotAllowedError'
-        ? '没有麦克风权限，请在浏览器设置里允许'
-        : '打不开麦克风：' + (e && e.message ? e.message : e)
+        ? '没有录音权限。允许之后重新点一次'
+        : '录音没打开，再试一次'
       toast(msg)
     })
   }
@@ -416,10 +416,10 @@
     state.previewAudio = a
     $('btn-preview').textContent = '播放中…'
     a.onended = function () { $('btn-preview').textContent = '先听一遍' }
-    a.onerror = function () { $('btn-preview').textContent = '先听一遍'; toast('这台设备放不了这个格式') }
+    a.onerror = function () { $('btn-preview').textContent = '先听一遍'; toast('放不出来，换台设备试试') }
     a.play().catch(function () {
       $('btn-preview').textContent = '先听一遍'
-      toast('这台设备放不了这个格式')
+      toast('放不出来，换台设备试试')
     })
   }
 
@@ -537,7 +537,7 @@
         meta.textContent = mmss(it.durSec) + ' · 已送达'
         // 没转成 mp3 的（比如 amr 碰上没装 ffmpeg 的服务器）必须标出来，
         // 否则子女以为送到了，老人那头点开没声音
-        if (it.needsTranscode) meta.textContent += ' · 待转码'
+        if (it.needsTranscode) meta.textContent += ' · 稍后可听'
         var play = document.createElement('button')
         play.className = 'play'
         play.textContent = '听一遍'
@@ -573,7 +573,7 @@
     state.playingAudio = a
     btn.textContent = '播放中'
     a.onended = a.onerror = function () { btn.textContent = '听一遍' }
-    a.play().catch(function () { toast('这台设备放不了这个格式'); btn.textContent = '听一遍' })
+    a.play().catch(function () { toast('放不出来，换台设备试试'); btn.textContent = '听一遍' })
   }
 
   // ---------------------------------------------------------------- 启动
@@ -604,7 +604,7 @@
       var f = this.files && this.files[0]
       if (!f) return
       if (f.size > 5 * 1024 * 1024) {
-        toast('这段录音太大（超过 5MB），换短一点的')
+        toast('这段太长了，换短一点的')
         this.value = ''
         return
       }
@@ -612,15 +612,15 @@
       this.value = ''
     }
     if (inline) {
-      $('btn-file').textContent = '或者从文件里选一段'
+      $('btn-file').textContent = '或者选一段录音'
     } else {
       $('fallback-hint').hidden = false
       if (isMobile) {
-        $('fallback-hint').innerHTML = '这个地址不是 https，网页不能直接录音。<br>用手机自带的录音机录一段、保存好，再从下面选进来。'
-        $('btn-file').textContent = '用手机录音机录一段（选文件）'
+        $('fallback-hint').textContent = '这里不能直接录音。用手机录音机录一段，保存好，再从下面选进来。'
+        $('btn-file').textContent = '用手机录音机录一段'
       } else {
-        $('fallback-hint').textContent = '这个地址不是 https，网页不能直接调用麦克风。可以选一个电脑里的音频文件。'
-        $('btn-file').textContent = '选择一个音频文件'
+        $('fallback-hint').textContent = '这里不能直接录音。可以选一个电脑里的录音文件。'
+        $('btn-file').textContent = '选一个录音文件'
       }
     }
     $('btn-send').onclick = sendRec
