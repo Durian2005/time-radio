@@ -115,6 +115,30 @@ console.log('\n[D] WAV')
   }
   near(meta.wavDuration(makeWav(3, 16000, 1, 16)), 3, 1e-6, '3 秒 16k 单声道 wav → 3.00')
   near(meta.wavDuration(makeWav(5, 48000, 2, 16)), 5, 1e-6, '5 秒 48k 立体声 wav → 5.00')
+
+  // ffmpeg 导出的 wav 常在 fmt 和 data 之间插一个 LIST（编码器信息）块，
+  // 这时 data 不在偏移 36，必须按块遍历才找得到
+  function makeWavWithList(seconds) {
+    const plain = makeWav(seconds, 16000, 1, 16)
+    const fmtChunk = plain.slice(12, 36)          // 'fmt ' + 16 字节
+    const dataChunk = plain.slice(36)             // 'data' + 数据
+    const listPayload = Buffer.from('INFOISFT\x05\x00\x00\x00Lavf\x00', 'latin1')
+    // 块长度是奇数时要补 1 个填充字节（WAV/RIFF 规范），否则后面的块会错位
+    const pad = listPayload.length & 1 ? Buffer.from([0]) : Buffer.alloc(0)
+    const listChunk = Buffer.concat([
+      Buffer.from('LIST', 'latin1'),
+      Buffer.alloc(4),                          // size 占位
+      listPayload,
+      pad
+    ])
+    listChunk.writeUInt32LE(listPayload.length, 4)
+    const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), fmtChunk, listChunk, dataChunk])
+    const out = Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.alloc(4), body])
+    out.writeUInt32LE(out.length - 8, 4)
+    return out
+  }
+  near(meta.wavDuration(makeWavWithList(4)), 4, 1e-6, '中间夹 LIST 块的 wav 也能算（ffmpeg 常见）')
+
   eq(meta.wavDuration(Buffer.alloc(10)), 0, '太短 → 0')
   eq(meta.wavDuration(Buffer.from('RIFFxxxxWAVE')), 0, '头不完整 → 0')
 }
