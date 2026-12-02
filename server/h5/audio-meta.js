@@ -86,14 +86,42 @@
     return frames * AMR_FRAME_SEC
   }
 
-  /** WAV：从 44 字节头算时长（有些环境 <audio> 也不给 duration） */
+  /**
+   * WAV：遍历 RIFF 块找 fmt / data。
+   * 不能假设头固定 44 字节 —— ffmpeg 导出的 wav 常在中间插 LIST（编码器信息）块，
+   * 那样 data 就不在偏移 36 了。按块走才稳。
+   */
   function wavDuration(bytes) {
     if (!bytes || bytes.length < 44) return 0
     if (ascii(bytes, 0, 4) !== 'RIFF' || ascii(bytes, 8, 4) !== 'WAVE') return 0
-    var rate = bytes[24] | (bytes[25] << 8) | (bytes[26] << 16) | (bytes[27] << 24)
-    var ch = bytes[22] | (bytes[23] << 8)
-    var bits = bytes[34] | (bytes[35] << 8)
-    var dataLen = bytes[40] | (bytes[41] << 8) | (bytes[42] << 16) | (bytes[43] << 24)
+
+    var rate = 0
+    var ch = 0
+    var bits = 0
+    var dataLen = 0
+    var i = 12
+
+    while (i + 8 <= bytes.length) {
+      var id = ascii(bytes, i, 4)
+      var size = (bytes[i + 4] | (bytes[i + 5] << 8) | (bytes[i + 6] << 16) | (bytes[i + 7] << 24))
+      if (size < 0) break
+
+      if (id === 'fmt ') {
+        // fmt 数据从 i+8 开始：channels@2, sampleRate@4, bitsPerSample@14
+        ch = bytes[i + 10] | (bytes[i + 11] << 8)
+        rate = bytes[i + 12] | (bytes[i + 13] << 8) | (bytes[i + 14] << 16) | (bytes[i + 15] << 24)
+        bits = bytes[i + 22] | (bytes[i + 23] << 8)
+      } else if (id === 'data') {
+        dataLen = size
+        // 有些写入器把 data 长度写成 0（流式），用文件剩余长度兜底
+        if (dataLen <= 0 || i + 8 + dataLen > bytes.length) {
+          dataLen = bytes.length - (i + 8)
+        }
+        break
+      }
+      i += 8 + size + (size & 1) // 块按偶数字节对齐
+    }
+
     if (!rate || !ch || !bits || dataLen <= 0) return 0
     return dataLen / (rate * ch * (bits / 8))
   }
