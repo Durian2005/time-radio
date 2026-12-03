@@ -55,6 +55,7 @@ const db = require('./db_rds')
 const store = require('./local_store')
 // FEATURES-V2 P1：子女端 H5 与家庭绑定。独立模块，本文件只负责把请求交给它
 const familyApi = require('./family_api')
+const familyPlan = require('./family_plan')
 
 const ROOT = path.resolve(__dirname, '..')
 const PORT = parseInt(process.argv[2] || process.env.PORT || '7797', 10)
@@ -255,6 +256,15 @@ function reset() {
       url: it.url, dur: it.dur || 0, state: 'ready'
     }
   })
+
+  try {
+    const familyPlanRes = familyPlan.planOnce({ items: plan.items })
+    plan.items = familyPlanRes.items
+    familyPlan.commit(familyPlanRes.insertedIds)
+  } catch (e) {
+    log('warn', 'family 段插入失败，跳过（不影响主链路）：' + (e && e.message))
+  }
+
   plan.total = plan.items.length
 
   const liveItems = plan.items.filter(x => x.type === 'live')
@@ -438,7 +448,12 @@ function callTts(text) {
 // ---------------------------------------------------------------------------
 function itemBrief(it) {
   if (it.type !== 'live') {
-    return { i: it.i, type: it.type, name: it.name, dur: it.dur, state: 'ready', url: it.url }
+    const brief = { i: it.i, type: it.type, name: it.name, dur: it.dur, state: 'ready', url: it.url }
+    if (it.type === 'family') {
+      brief.ask = !!it.ask
+      brief.from = it.from
+    }
+    return brief
   }
   return {
     i: it.i, type: 'live', name: it.name,
@@ -449,7 +464,12 @@ function itemBrief(it) {
 
 function segReadyPayload(it) {
   if (it.type !== 'live') {
-    return { ready: true, i: it.i, type: it.type, name: it.name, url: it.url, dur: it.dur, fallback: false }
+    const p = { ready: true, i: it.i, type: it.type, name: it.name, url: it.url, dur: it.dur, fallback: false }
+    if (it.type === 'family') {
+      p.ask = !!it.ask
+      p.from = it.from
+    }
+    return p
   }
   return {
     ready: true, i: it.i, type: 'live', name: it.name, fallback: false,
