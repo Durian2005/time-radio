@@ -151,7 +151,7 @@
   function doJoin() {
     var code = ($('code').value || '').replace(/\D/g, '')
     if (code.length !== 6) return toast('家庭码是 6 位数字')
-    if (!state.role) return toast('先选一下你是老人家的谁')
+    if (!state.role) return toast('请选择你与老人的关系')
 
     var btn = $('btn-join')
     btn.disabled = true
@@ -534,7 +534,9 @@
         r2.className = 'row2'
         var meta = document.createElement('span')
         meta.className = 'meta'
-        meta.textContent = mmss(it.durSec) + ' · 已送达'
+        // 状态：排队中 → 已发出（已排进节目单，**不等于老人听了**）→ 已过期 / 没能送出
+        var STATUS_TEXT = { queued: '排队中', aired: '已发出', expired: '已过期', dropped: '没能送出' }
+        meta.textContent = mmss(it.durSec) + ' · ' + (STATUS_TEXT[it.status] || '已送达')
         // 没转成 mp3 的（比如 amr 碰上没装 ffmpeg 的服务器）必须标出来，
         // 否则子女以为送到了，老人那头点开没声音
         if (it.needsTranscode) meta.textContent += ' · 稍后可听'
@@ -542,8 +544,44 @@
         play.className = 'play'
         play.textContent = '听一遍'
         play.onclick = function () { playVoice(it, play) }
+
+        // 删除做两步确认：第一下变成「确认删除?」，3 秒内再点才真删。
+        // 不用 window.confirm —— 微信 webview 里弹窗样式难控，而且容易被误关。
+        var del = document.createElement('button')
+        del.className = 'play'
+        del.style.background = 'transparent'
+        del.style.color = '#a99a83'
+        del.textContent = '删除'
+        del.onclick = function () {
+          if (del.getAttribute('data-armed') !== '1') {
+            del.setAttribute('data-armed', '1')
+            del.textContent = '确认删除?'
+            setTimeout(function () {
+              if (del.getAttribute('data-armed') === '1') {
+                del.setAttribute('data-armed', '0')
+                del.textContent = '删除'
+              }
+            }, 3000)
+            return
+          }
+          del.disabled = true
+          del.textContent = '删除中…'
+          api(VOICE + '/' + it.id + '/delete', { method: 'POST' })
+            .then(function () {
+              toast('已删除', true)
+              loadList()
+            })
+            .catch(function (e) {
+              toast(e.message)
+              del.disabled = false
+              del.setAttribute('data-armed', '0')
+              del.textContent = '删除'
+            })
+        }
+
         r2.appendChild(meta)
         r2.appendChild(play)
+        r2.appendChild(del)
 
         li.appendChild(r1)
         li.appendChild(r2)

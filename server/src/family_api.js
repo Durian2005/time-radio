@@ -27,12 +27,17 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const { spawn } = require('child_process')
+const http = require('http')
 const store = require('./local_store')
+const qr = require('./qr')
+const png = require('./png')
 
 const DATA = store.DATA
 const VOICE_DIR = path.join(DATA, 'voices')
 const META_FILE = path.join(DATA, 'family-meta.json')
 const H5_DIR = path.resolve(__dirname, '..', 'h5')
+const TTS_BASE = (process.env.TTS_URL || 'http://127.0.0.1:7788').replace(/\/+$/, '')
+const TTS_CACHE = path.join(__dirname, '.tts-cache')
 
 // 身份只有这三个。不收姓名、不收手机号（FEATURES-V2 §3.5 零门槛）
 const ROLES = ['son', 'daughter', 'grandchild']
@@ -42,6 +47,83 @@ const ROLE_LABEL = { son: '儿子', daughter: '女儿', grandchild: '孙辈', el
 const MAX_BYTES = 5 * 1024 * 1024
 const MAX_SEC = 60
 const JOIN_RATE = { max: 6, windowMs: 60 * 1000 }
+
+// 留言的有效期与排队上限。
+//
+// 为什么需要有效期：这类留言本质是「今天降温，多穿点」这种时效性问候。
+// 三天后才播出去，不是帮忙，是打扰。所以宁可丢掉，也不放一条过期的话。
+// 这也和 H5 上的免责提示一致：不承诺"一定送到"，只承诺"不会送出过期的"。
+//
+// 为什么需要排队上限：多个子女可能同时留。不设上限的话，老人一次开机只能听
+// 一条，其余会无限堆积，越堆越旧。超过上限就丢最老的那条。
+// 可覆盖（单测会临时改小，验证"超限丢最老的"）
+const LIMITS = {
+  ttlHours: parseInt(process.env.VOICE_TTL_HOURS || '48', 10),
+  maxQueue: parseInt(process.env.VOICE_MAX_QUEUE || '2', 10),
+  // 已结束的留言（已发出/已过期/没能送出）保留几天后物理删除，避免磁盘无限增长
+  retainDays: parseInt(process.env.VOICE_RETAIN_DAYS || '7', 10)
+}
+
+/** 有效期的真实值：历史留言没有 expiresAt，就按 createdAt + TTL 推算，别让它们永不过期 */
+function effectiveExpiryMs(v) {
+  if (v.expiresAt) return Date.parse(v.expiresAt)
+  const created = Date.parse(v.createdAt || '')
+  return created ? created + LIMITS.ttlHours * 3600 * 1000 : 0
+}
+
+/**
+ * 一条留言对外能说的状态。
+ * 红线：这里**没有** listened / played —— 子女永远不知道老人听没听。
+ * `aired` 只表示"已经排进节目单"，不等于"老人听到了"。
+ */
+function voiceStatus(v, nowMs) {
+  const t = nowMs || Date.now()
+  if (v.droppedAt) return 'dropped'
+  const exp = effectiveExpiryMs(v)
+  if (v.expiredAt || (exp && exp < t)) return 'expired'
+  if (v.insertedAt) return 'aired'
+  return 'queued'
+}
+
+/**
+ * 清理一次：标记过期 + 队列超限丢最老的。
+ * 幂等，可以每次请求都调（只在这些状态第一次出现时写盘）。
+ */
+function sweep(now) {
+  const t = now || Date.now()
+  const meta = readMeta()
+  let changed = false
+
+  for (const v of meta.voices) {
+    if (v.expiredAt || v.droppedAt) continue
+    const exp = effectiveExpiryMs(v)
+    if (exp && exp < t) {
+      v.expiredAt = new Date(t).toISOString()
+      changed = true
+    }
+  }
+
+  const queued = meta.voices
+    .filter(v => !v.insertedAt && !v.droppedAt && !v.expiredAt)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+
+  const over = queued.length - LIMITS.maxQueue
+  if (over > 0) {
+    for (const v of queued.slice(0, over)) {
+      v.droppedAt = new Date(t).toISOString()
+      v.dropReason = 'queue_full'
+      changed = true
+    }
+  }
+
+  if (changed) writeMeta(meta)
+
+  // 顺手清掉早就结束的老留言（磁盘增长治理）。
+  // 放在这里是因为 sweep 每次上传/列表都会跑，不需要额外的定时任务。
+  try { purgeVoices() } catch (e) {}
+
+  return changed
+}
 
 // 收下**所有**格式，不再用白名单卡人。
 // 理由：安卓系统录音机默认出 amr，iOS 出 m4a，浏览器出 webm/wav ——
@@ -197,9 +279,13 @@ function saveVoice(buf, contentType, durSec, role) {
     createdAt: created,
     // 送达 = 服务端已收下文件。这里**不记录**老人是否听过（F1 红线）
     deliveredAt: created,
+    // 过期后不再排进节目单：「今天的提醒」放到三天后就是打扰
+    expiresAt: new Date(Date.now() + LIMITS.ttlHours * 3600 * 1000).toISOString(),
     from: role
   })
   writeMeta(meta)
+  // 新留言进来可能让队列超限，顺手把最老的丢掉（保证时效性）
+  sweep()
   return { ok: true, id, createdAt: created }
 }
 
@@ -208,7 +294,9 @@ function saveVoice(buf, contentType, durSec, role) {
  * 字段刻意不含 listened / played —— 契约层面就不给这个能力。
  */
 function listVoices(limit) {
+  sweep()
   const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 20
+  const now = Date.now()
   return readMeta().voices
     .slice()
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
@@ -226,7 +314,11 @@ function listVoices(limit) {
       // 转码状态：没转成的让前端标一句，别让老人那边点开没声音
       transcoded: !!v.transcoded,
       needsTranscode: !!v.needsTranscode,
-      transcodeError: v.transcodeError || ''
+      transcodeError: v.transcodeError || '',
+      // 状态：queued / aired / expired / dropped
+      // aired 只表示"已排进节目单"，**不等于老人听了**（红线）
+      status: voiceStatus(v, now),
+      expiresAt: v.expiresAt || ''
     }))
 }
 
@@ -238,6 +330,66 @@ function findVoice(id) {
   return fs.existsSync(file) ? { meta: v, file } : null
 }
 
+/** 一条留言会产出的所有文件（原文 + 转码 mp3 + 引入语版本） */
+function filesOfVoice(v) {
+  return [
+    path.join(VOICE_DIR, v.id + '.' + v.ext),
+    path.join(VOICE_DIR, v.id + '.mp3'),
+    path.join(VOICE_DIR, v.id + '-intro.mp3')
+  ]
+}
+
+function unlinkAll(files) {
+  for (const f of files) {
+    try { if (fs.existsSync(f)) fs.unlinkSync(f) } catch (e) {}
+  }
+}
+
+/** 删掉一条留言：文件 + 元数据一起清掉。子女端主动删除用 */
+function deleteVoice(id) {
+  if (!/^[a-f0-9]{8}$/.test(String(id || ''))) return { ok: false, status: 400, error: 'id 不对' }
+  const meta = readMeta()
+  const idx = meta.voices.findIndex(v => v.id === id)
+  if (idx < 0) return { ok: false, status: 404, error: '没有这条语音' }
+
+  unlinkAll(filesOfVoice(meta.voices[idx]))
+  meta.voices.splice(idx, 1)
+  writeMeta(meta)
+  return { ok: true, id: id }
+}
+
+/**
+ * 物理清理：把「已经有结论的」老留言连同文件删掉。
+ *
+ * 为什么需要：每条留言会产生 1–2 个文件（原文 + -intro），而它们此前**永不删除**，
+ * `data/voices` 会一直涨。这里只清三类已结束的（已发出 / 已过期 / 没能送出），
+ * 且必须超过保留天数；**排队中的即使老也不删** —— 它还没轮到，别让它凭空消失。
+ */
+function purgeVoices(opts) {
+  const o = opts || {}
+  const days = Number.isFinite(o.retainDays) ? o.retainDays : LIMITS.retainDays
+  const cutoff = Date.now() - days * 24 * 3600 * 1000
+  const meta = readMeta()
+  const keep = []
+  const gone = []
+  for (const v of meta.voices) {
+    const st = voiceStatus(v)
+    const created = Date.parse(v.createdAt || '') || 0
+    const finished = (st === 'aired' || st === 'expired' || st === 'dropped')
+    if (finished && created && created < cutoff) {
+      gone.push(v)
+      continue
+    }
+    keep.push(v)
+  }
+  if (!gone.length) return 0
+
+  for (const v of gone) unlinkAll(filesOfVoice(v))
+  writeMeta({ tokens: meta.tokens, voices: keep })
+  console.log('[voice] 清理旧留言 ' + gone.length + ' 条（保留 ' + days + ' 天）')
+  return gone.length
+}
+
 // ---------------------------------------------------------------------------
 // C-1（family 段插入时间线）需要的数据接口
 // ---------------------------------------------------------------------------
@@ -247,9 +399,10 @@ function findVoice(id) {
  * 也不允许知道（F1 红线）。所以这里用 insertedAt，不是 playedAt。
  */
 function pendingVoices(limit) {
+  sweep() // 先把过期/超限的标掉，免得排一条已经没意义的留言
   const n = Number.isInteger(limit) && limit > 0 ? limit : 20
   return readMeta().voices
-    .filter(v => !v.insertedAt)
+    .filter(v => !v.insertedAt && !v.droppedAt && !v.expiredAt)
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))) // 先录的先播
     .slice(0, n)
     .map(v => ({ id: v.id, durSec: v.durSec, from: v.from, createdAt: v.createdAt, ext: v.ext }))
@@ -467,6 +620,120 @@ async function ensureMeta(id) {
 }
 
 // ---------------------------------------------------------------------------
+// C-3a：主持人引入语（FEATURES_V2 §F1）
+// ---------------------------------------------------------------------------
+// §F1 原文：**不要硬切**，要用主持人的语汇引入「下面这段，是您女儿留给您的。」
+// 播完直接回到节目；**不加提示音**，不额外停留 —— 它必须听起来像节目的一部分。
+//
+// 做法：把引入语和留言拼成**一段**音频，而不是插成两个时间线段。
+// 两个段之间会有换段间隙（实测平均 112ms），老人听得出"断了一下"；
+// 拼成一段则完全连贯，这也符合"像节目的一部分"。
+//
+// 铁律：任何一步失败（TTS 不可用 / ffmpeg 不可用 / 拼接出错）都必须退回原留言。
+// 加一句提示语，绝不能变成"老人听不到留言"。
+const INTRO_TEXT = {
+  son: '下面这段，是您儿子留给您的。',
+  daughter: '下面这段，是您女儿留给您的。',
+  grandchild: '下面这段，是孩子留给您的。',
+  elder: '下面这段，是您自己录的。'
+}
+
+function introTextFor(role) {
+  return INTRO_TEXT[role] || '下面这段，是家里人留给您的。'
+}
+
+/** 拼好的文件路径（同步探测，给 family_plan 用；不生成） */
+function introFileFor(id) {
+  if (!/^[a-f0-9]{8}$/.test(String(id || ''))) return null
+  const f = path.join(VOICE_DIR, id + '-intro.mp3')
+  try {
+    return fs.statSync(f).size > 0 ? f : null
+  } catch (e) {
+    return null
+  }
+}
+
+/** 让 7788 合成一句话，返回缓存里的 mp3 路径 */
+function synthToCache(text) {
+  return new Promise((resolve, reject) => {
+    const u = TTS_BASE + '/tts?text=' + encodeURIComponent(text)
+    const req = http.get(u, { timeout: 20000 }, res => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', d => { body += d })
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error('TTS HTTP ' + res.statusCode + ' ' + body.slice(0, 120)))
+        let j
+        try { j = JSON.parse(body) } catch (e) { return reject(new Error('TTS 返回不是 JSON')) }
+        const m = /([a-f0-9]{16})\.mp3/.exec(String(j.url || ''))
+        if (!m) return reject(new Error('TTS 返回里解析不出缓存 key'))
+        const f = path.join(TTS_CACHE, m[1] + '.mp3')
+        try {
+          if (fs.statSync(f).size > 0) return resolve(f)
+        } catch (e) {}
+        reject(new Error('TTS 缓存文件不存在'))
+      })
+    })
+    req.on('timeout', () => { req.destroy(new Error('TTS 超时')) })
+    req.on('error', reject)
+  })
+}
+
+/**
+ * 把「主持人引入语 + 留言」拼成 <id>-intro.mp3。
+ * 幂等：已存在且比原留言新就直接返回；失败返回 null（调用方退回原留言）。
+ */
+async function composeIntro(id) {
+  const hit = findVoice(id)
+  if (!hit) return null
+
+  const out = path.join(VOICE_DIR, id + '-intro.mp3')
+  try {
+    const o = fs.statSync(out)
+    const src = fs.statSync(hit.file)
+    if (o.size > 0 && o.mtimeMs >= src.mtimeMs) return out // 已经拼过且不旧
+  } catch (e) {}
+
+  const avail = await probeFfmpeg()
+  if (!avail) return null
+
+  let intro
+  try {
+    intro = await synthToCache(introTextFor(hit.meta.from))
+  } catch (e) {
+    console.log('[voice] 引入语合成失败，退回原留言：' + e.message)
+    updateVoice(id, { introErrorAt: new Date().toISOString() })
+    return null
+  }
+
+  const tmp = out + '.part'
+  try {
+    await runFfmpeg([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', intro,
+      '-i', hit.file,
+      '-filter_complex', '[0:a][1:a]concat=n=2:v=0:a=1[out]',
+      '-map', '[out]',
+      '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '48k',
+      // 输出是 *.part 临时名，ffmpeg 从扩展名猜不出容器，必须显式指定
+      '-f', 'mp3',
+      tmp
+    ], 30000)
+    const size = fs.statSync(tmp).size
+    if (!size) throw new Error('拼接产出为空')
+    fs.renameSync(tmp, out)
+    updateVoice(id, { introBytes: size, introAt: new Date().toISOString(), introErrorAt: '' })
+    console.log('[voice] 已合成主持人引入语 ' + id + '（' + size + ' 字节）')
+    return out
+  } catch (e) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch (e2) {}
+    console.log('[voice] 引入语拼接失败，退回原留言：' + e.message)
+    updateVoice(id, { introErrorAt: new Date().toISOString() })
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
 // HTTP 小工具（本模块自足，不依赖 gen_scheduler 的内部函数）
 // ---------------------------------------------------------------------------
 function json(res, code, obj) {
@@ -517,6 +784,20 @@ function allowRate(key, max, windowMs) {
 function clientIp(req) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
   return fwd || (req.socket && req.socket.remoteAddress) || ''
+}
+
+/**
+ * 是不是本机/局域网。与 gen_scheduler 里那份判断规则保持一致：
+ * 没配 SERVER_TOKEN 时，含家庭码的接口（/family/code、/family/qr）只给内网看。
+ */
+function isPrivateIp(ip) {
+  const a = String(ip || '').replace(/^::ffff:/, '')
+  if (a === '127.0.0.1' || a === '::1') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\./.exec(a)
+  if (!m) return false
+  const x = +m[1]
+  const y = +m[2]
+  return x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168)
 }
 
 /**
@@ -607,6 +888,53 @@ async function handle(req, res, u) {
     return true
   }
 
+  if (p === '/family/qr') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
+    if (!allowRate('qr:' + clientIp(req), 20, 60 * 1000)) {
+      return json(res, 429, { error: '请求太频繁，稍后再试' }), true
+    }
+    // 二维码里含家庭码，保护级别与 /family/code 一致：
+    // 配了 SERVER_TOKEN 的走全局口令闸；没配时只允许本机/局域网来取。
+    if (!process.env.SERVER_TOKEN && !isPrivateIp(clientIp(req))) {
+      return json(res, 403, {
+        error: '二维码只在本机/局域网可取',
+        hint: '生产环境请设置 SERVER_TOKEN；未配置时公网读不到'
+      }), true
+    }
+
+    const family = store.getFamily()
+    // 用请求头里的 host 拼地址，复用 /tts 拼 url 的做法：局域网与公网两种部署各自成立，
+    // 不需要额外配置项。小程序用 <image src> 直接显示这张图。
+    const host = String(req.headers.host || '127.0.0.1').replace(/[\r\n]/g, '')
+    const text = 'http://' + host + '/h5?code=' + family.code
+
+    const wantSize = parseInt(u.searchParams.get('size'), 10)
+    const target = Number.isFinite(wantSize) ? Math.min(600, Math.max(120, wantSize)) : 200
+
+    let q
+    try {
+      q = qr.encode(text)
+    } catch (e) {
+      return json(res, 500, { error: '二维码生成失败：' + e.message }), true
+    }
+    // 目标宽度 ≈ (格数 + 两边留白) × 每格像素
+    const scale = Math.max(2, Math.floor(target / (q.size + 8)))
+    const buf = png.fromModules(q.modules, { scale: scale, margin: 4 })
+
+    try {
+      res.writeHead(200, {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'image/png',
+        'Content-Length': buf.length,
+        // 家庭码不变，这张图可以缓存；但换了码就必须立刻变，所以 no-store 更安全
+        'Cache-Control': 'no-store'
+      })
+      if (req.method === 'HEAD') return res.end(), true
+      res.end(buf)
+    } catch (e) {}
+    return true
+  }
+
   if (p === '/family/join') {
     if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' }), true
     if (!allowRate('join:' + clientIp(req), JOIN_RATE.max, JOIN_RATE.windowMs)) {
@@ -664,6 +992,8 @@ async function handle(req, res, u) {
 
     // 统一转码：所有格式都收下，能转就转成 mp3（没 ffmpeg 时如实标记）
     const t = await transcodeToMp3(r.id)
+    // C-3a：顺手把这句引入语拼好。失败不影响留言本身（composeIntro 内部已经兜住）
+    const introFile = await composeIntro(r.id)
     console.log('[voice] ' + buf.length + ' 字节 type=' + (req.headers['content-type'] || '-') +
       ' dur=' + (req.headers['x-dur-sec'] || '-') + ' from=' + me.role +
       ' → 已保存 ' + r.id + '；转码：' + (t.ok ? (t.skipped ? '无需转码' : '已转 mp3') : '未转（' + t.reason + '）'))
@@ -673,7 +1003,8 @@ async function handle(req, res, u) {
       createdAt: r.createdAt,
       durSec: durFixed || (hit0 ? hit0.meta.durSec : 0),
       transcoded: !!(t.ok && !t.skipped),
-      transcodeNote: t.ok ? (t.skipped ? '' : '已转成 mp3') : t.reason
+      transcodeNote: t.ok ? (t.skipped ? '' : '已转成 mp3') : t.reason,
+      hasIntro: !!introFile
     }), true
   }
 
@@ -690,11 +1021,53 @@ async function handle(req, res, u) {
   // 必须校验令牌：光有 id 不等于有权限。id 只有 32 位随机，
   // 但"链接即权限"这种设计一旦被转发（微信里点一下"分享"就出去了），
   // 家人的私密语音就等于公开。所以这里跟列表接口用同一套鉴权。
-  const mv = /^\/voice\/([a-f0-9]{8})(?:\.mp3)?$/.exec(p)
+  // POST /voice/<id>/delete —— 子女端删除某条留言（文件与元数据一起清）
+  const mdel = /^\/voice\/([a-f0-9]{8})\/delete$/.exec(p)
+  if (mdel) {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' }), true
+    const me = auth(req, u)
+    if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
+    const r = deleteVoice(mdel[1])
+    if (!r.ok) return json(res, r.status, r), true
+    console.log('[voice] 已删除 ' + mdel[1] + '（来自 ' + me.role + '）')
+    return json(res, 200, { ok: true, id: mdel[1] }), true
+  }
+
+  const mv = /^\/voice\/([a-f0-9]{8})(-intro)?(?:\.mp3)?$/.exec(p)
   if (mv) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
     const me = auth(req, u)
     if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
+
+    // 带 -intro：播"主持人引入语 + 留言"拼好的那一段（C-3a）
+    //
+    // 自愈设计：这里**不假设**文件已经存在。上传时通常会拼好；但如果当时
+    // TTS 没起、ffmpeg 没装、或者是这功能上线前就传的历史留言，就在这次请求里补拼。
+    // 补不上（或最近刚失败过）就**退回原留言** —— 少一句介绍可以，让老人没声音不行。
+    if (mv[2]) {
+      let f = introFileFor(mv[1])
+
+      if (!f) {
+        const hit2 = findVoice(mv[1])
+        if (!hit2) return json(res, 404, { error: '没有这条语音' }), true
+
+        // 负缓存：10 分钟内失败过就不再重试，否则每次播放都要重新等 TTS 超时
+        const triedAt = hit2.meta.introErrorAt ? Date.parse(hit2.meta.introErrorAt) : 0
+        const recentlyFailed = triedAt && (Date.now() - triedAt < 10 * 60 * 1000)
+
+        if (!recentlyFailed) f = await composeIntro(mv[1])
+        if (f) {
+          serveFile(req, res, f, 'audio/mpeg')
+          return true
+        }
+        console.log('[voice] 引入语不可用，退回原留言：' + mv[1])
+        serveFile(req, res, hit2.file, EXT_MIME[hit2.meta.ext])
+        return true
+      }
+
+      serveFile(req, res, f, 'audio/mpeg')
+      return true
+    }
 
     let hit = await ensureMeta(mv[1])
     if (!hit) return json(res, 404, { error: '没有这条语音' }), true
@@ -720,6 +1093,9 @@ async function handle(req, res, u) {
 module.exports = {
   ROLES,
   ROLE_LABEL,
+  LIMITS,
+  voiceStatus,
+  sweep,
   MAX_BYTES,
   MAX_SEC,
   VOICE_DIR,
@@ -738,5 +1114,11 @@ module.exports = {
   probeFfmpeg,
   probeDurationSec,
   transcodeToMp3,
-  updateVoice
+  updateVoice,
+  introTextFor,
+  introFileFor,
+  composeIntro,
+  deleteVoice,
+  purgeVoices,
+  filesOfVoice
 }

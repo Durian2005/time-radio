@@ -23,9 +23,13 @@ const http = require('http')
 const tmp = path.join(os.tmpdir(), 'tm-family-test-' + process.pid)
 fs.rmSync(tmp, { recursive: true, force: true })
 process.env.TIME_RADIO_DATA_DIR = tmp
+// 默认上限是 2；这里放大，免得前面那些用例互相把对方丢掉
+process.env.VOICE_MAX_QUEUE = '100'
 
 const store = require('../src/local_store.js')
 const fapi = require('../src/family_api.js')
+const qrMod = require('../src/qr.js')
+const pngMod = require('../src/png.js')
 
 let pass = 0
 const fails = []
@@ -122,6 +126,89 @@ console.log('\n[D] 列表与红线')
   banned.forEach(k => {
     ok(raw.indexOf('"' + k + '"') < 0, '元数据文件不含 ' + k + ' 字段')
   })
+}
+
+console.log('\n[D3] 有效期与队列上限')
+{
+  // 过期：把 expiresAt 手动改到过去，sweep 后应标记 expired 且不再排进时间线
+  const old = fapi.saveVoice(Buffer.from('old-voice'), 'audio/webm', 3, 'son')
+  const meta = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8'))
+  ok(!!meta.voices.find(v => v.id === old.id).expiresAt, '新建留言带有效期（expiresAt）')
+
+  const row = meta.voices.find(v => v.id === old.id)
+  row.expiresAt = new Date(Date.now() - 1000).toISOString()
+  fs.writeFileSync(fapi.META_FILE, JSON.stringify(meta, null, 2) + '\n', 'utf8')
+
+  fapi.sweep()
+  eq(fapi.listVoices(50).find(v => v.id === old.id).status, 'expired', '过期后状态为 expired')
+  ok(fapi.pendingVoices(50).every(v => v.id !== old.id), '过期的留言不会再排进时间线')
+
+  // 队列上限：临时调成 2，塞满后应丢掉最老的
+  const keep = fapi.LIMITS.maxQueue
+  fapi.LIMITS.maxQueue = 2
+
+  const extra = []
+  for (let i = 0; i < 4; i++) {
+    extra.push(fapi.saveVoice(Buffer.from('q' + i), 'audio/webm', 1, 'son').id)
+  }
+  const q = fapi.pendingVoices(50)
+  eq(q.length, 2, '队列上限生效：待插入只剩 2 条')
+  eq(q[0].id, extra[extra.length - 2], '留下的是最新的两条')
+  eq(q[1].id, extra[extra.length - 1], '最新那条也在')
+
+  const dropped = fapi.listVoices(50).filter(v => v.status === 'dropped')
+  ok(dropped.length > 0, '被挤掉的留言状态为 dropped（不是悄悄消失）')
+
+  fapi.LIMITS.maxQueue = keep
+}
+
+console.log('\n[D5] 删除与清理（磁盘增长治理）')
+{
+  // 删除：文件与元数据都要没了
+  const d = fapi.saveVoice(Buffer.from('to-be-deleted'), 'audio/webm', 2, 'son')
+  fs.writeFileSync(path.join(fapi.VOICE_DIR, d.id + '-intro.mp3'), Buffer.from('x'))
+  ok(!!fapi.findVoice(d.id), '删除前能找到')
+  const r = fapi.deleteVoice(d.id)
+  eq(r.ok, true, '删除成功')
+  eq(fapi.findVoice(d.id), null, '删除后 findVoice 返回 null')
+  ok(!fs.existsSync(path.join(fapi.VOICE_DIR, d.id + '.webm')), '原文件已删')
+  ok(!fs.existsSync(path.join(fapi.VOICE_DIR, d.id + '-intro.mp3')), '引入语文件也删了（不留孤儿）')
+  ok(fapi.listVoices(50).every(v => v.id !== d.id), '元数据里也没了')
+  eq(fapi.deleteVoice(d.id).status, 404, '再删一次返回 404')
+  eq(fapi.deleteVoice('not-an-id').status, 400, '非法 id 返回 400')
+
+  // 清理：只清"已结束且超期"的，排队中的不动
+  const keepQ = fapi.saveVoice(Buffer.from('still-queued'), 'audio/webm', 2, 'son')
+  const oldAired = fapi.saveVoice(Buffer.from('old-aired'), 'audio/webm', 2, 'son')
+  fapi.markInserted([oldAired.id])
+
+  const meta2 = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8'))
+  const oldDate = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
+  // 把两条都改成 30 天前创建：一条已发出、一条还在排队
+  for (const v of meta2.voices) {
+    if (v.id === oldAired.id || v.id === keepQ.id) v.createdAt = oldDate
+  }
+  fs.writeFileSync(fapi.META_FILE, JSON.stringify(meta2, null, 2) + '\n', 'utf8')
+
+  const purged = fapi.purgeVoices({ retainDays: 7 })
+  ok(purged >= 1, '至少清掉一条（已发出且超期）')
+  eq(fapi.findVoice(oldAired.id), null, '超期的已发出留言被物理删除')
+  ok(fapi.listVoices(50).some(v => v.id === keepQ.id), '排队中的即使超期也保留（还没轮到它）')
+
+  // 收尾：这条被改成"30 天前"的排队留言会干扰后面用例，删掉
+  fapi.deleteVoice(keepQ.id)
+}
+
+console.log('\n[D4] 状态不含"已听"（红线）')
+{
+  const items = fapi.listVoices(50)
+  ok(items.length > 0, '列表非空')
+  const keys = Object.keys(items[0])
+  ;['listened', 'played', 'heard', 'read'].forEach(k => {
+    ok(keys.indexOf(k) < 0, '列表字段不含 ' + k)
+  })
+  // aired 只是"已排进节目单"，文档与注释里都要说清它不等于"听了"
+  ok(['queued', 'aired', 'expired', 'dropped'].indexOf(items[0].status) >= 0, 'status 取值在四个已知状态内')
 }
 
 console.log('\n[D2] C-1 的数据接口（待插入 / 标记 / 老人令牌）')
@@ -329,8 +416,86 @@ async function httpTests(base) {
 
   // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
   // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
+  // ---- /family/qr ----
+  const qrRes = await fetch(base + '/family/qr')
+  eq(qrRes.status, 200, '/family/qr 返回 200')
+  eq(qrRes.headers.get('content-type'), 'image/png', '内容是 image/png')
+  const qrBuf = Buffer.from(await qrRes.arrayBuffer())
+  eq(qrBuf.slice(1, 4).toString('latin1'), 'PNG', '是合法 PNG（签名对）')
+  ok(qrBuf.length > 300, '图片不是空的（' + qrBuf.length + ' 字节）')
+
+  // 逐字节比对：路由应该用 Host 头 + 家庭码拼出地址。
+  // 如果拼错（端口、路径、参数），这里的字节就会不一致。
+  {
+    const port = new URL(base).port
+    const expectedText = 'http://127.0.0.1:' + port + '/h5?code=' + CODE
+    const q = qrMod.encode(expectedText)
+    const scale = Math.max(2, Math.floor(200 / (q.size + 8)))
+    const expected = pngMod.fromModules(q.modules, { scale: scale, margin: 4 })
+    eq(qrBuf.equals(expected), true, '图片内容 = 用 Host+家庭码重新生成的那张（拼址正确）')
+  }
+
+  // size 参数：合法范围内越小图越小
+  const smallQr = Buffer.from(await (await fetch(base + '/family/qr?size=120')).arrayBuffer())
+  const bigQr = Buffer.from(await (await fetch(base + '/family/qr?size=600')).arrayBuffer())
+  ok(smallQr.length < qrBuf.length, 'size=120 比默认 200 小')
+  ok(bigQr.length > qrBuf.length, 'size=600 比默认 200 大')
+  const w120 = pngMod.readHeader(smallQr).width
+  ok(w120 <= 120, 'size=120 时宽度不超过 120（实际 ' + w120 + '，按整格取整）')
+  ok(w120 > 60, 'size=120 时宽度不至于小到扫不出（实际 ' + w120 + '）')
+
+  // 越界值被夹住，不会生成巨图或凭空报错
+  const huge = Buffer.from(await (await fetch(base + '/family/qr?size=99999')).arrayBuffer())
+  ok(pngMod.readHeader(huge).width <= 632, 'size 超上限被夹到 600（实际宽度 ' + pngMod.readHeader(huge).width + '）')
+
+  // 非内网来源：没配 SERVER_TOKEN 时不给（二维码里含家庭码）
+  const outside = await fetch(base + '/family/qr', { headers: { 'X-Forwarded-For': '8.8.8.8' } })
+  eq(outside.status, 403, '公网来源取二维码 → 403')
+
+  eq((await fetch(base + '/family/qr', { method: 'POST' })).status, 405, '二维码不接受 POST')
+
+  const headRes = await fetch(base + '/family/qr', { method: 'HEAD' })
+  eq(headRes.status, 200, 'HEAD 也返回 200')
+  eq(headRes.headers.get('content-length'), String(qrBuf.length), 'HEAD 带正确的 Content-Length')
+
+  // ---- C-3a 主持人引入语 ----
+  eq(fapi.introTextFor('son'), '下面这段，是您儿子留给您的。', '儿子 → 引入语文案')
+  eq(fapi.introTextFor('daughter'), '下面这段，是您女儿留给您的。', '女儿 → 引入语文案')
+  ok(/孩子/.test(fapi.introTextFor('grandchild')), '孙辈说「孩子」，不说「孙辈」')
+  ok(/家里人/.test(fapi.introTextFor('nobody')), '不认识的身份有兜底文案')
+  eq(fapi.introFileFor('deadbeef'), null, '没拼过引入语 → null')
+
+  // 伪造一个"已拼好"的文件，验证探测与路由（不依赖真 TTS / ffmpeg）
+  const introPath = path.join(fapi.VOICE_DIR, upJ.id + '-intro.mp3')
+  const fakeIntro = Buffer.from('fake-intro-mp3')
+  fs.writeFileSync(introPath, fakeIntro)
+  ok(!!fapi.introFileFor(upJ.id), '拼好的文件能被探测到')
+
+  const introGet = await fetch(base + '/voice/' + upJ.id + '-intro.mp3', { headers: H })
+  eq(introGet.status, 200, '引入语版本可以取回')
+  eq(introGet.headers.get('content-type'), 'audio/mpeg', '引入语版本按 mp3 发')
+  eq(Number(introGet.headers.get('content-length')), fakeIntro.length, '长度与原文件一致')
+
+  eq((await fetch(base + '/voice/' + upJ.id + '-intro.mp3')).status, 401, '引入语版本也要令牌')
+  eq((await fetch(base + '/voice/deadbeef-intro.mp3', { headers: H })).status, 404, '没有引入语 → 404')
+
+  // 没有 ffmpeg / 没有 TTS 时必须返回 null 而不是抛错（否则一次上传就把服务搞挂）
+  const ci = await fapi.composeIntro(upJ.id)
+  ok(ci === null || typeof ci === 'string', 'composeIntro 不抛错（缺 ffmpeg/TTS 时返回 null）')
+
+  // 自愈兜底：一条从未拼过引入语的留言，请求 -intro 也必须能播出声音
+  const noIntro = fapi.saveVoice(Buffer.from('no-intro-yet-bytes'), 'audio/webm', 2, 'son')
+  const fb = await fetch(base + '/voice/' + noIntro.id + '-intro.mp3', { headers: H })
+  eq(fb.status, 200, '漏拼的留言请求 -intro 也返回 200（自动退回原录音）')
+  const fbLen = (await fb.arrayBuffer()).byteLength
+  eq(fbLen, Buffer.from('no-intro-yet-bytes').length, '兜底返回的就是原录音字节')
+
+  // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
+  // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
   const d0 = await fapi.probeDurationSec('D:/definitely/not/here.amr')
   eq(d0, 0, 'ffprobe 读不到文件 → 返回 0，不抛错')
+
+
 }
 
 // ===========================================================================

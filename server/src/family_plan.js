@@ -39,15 +39,21 @@ function buildFamilySegment(voice, token) {
   const from = voice.fromLabel || fapi.ROLE_LABEL[voice.from] || '家人'
   const dur = Number.isFinite(voice.durSec) ? Math.max(0, Math.round(voice.durSec)) : 0
   const q = token ? '?t=' + encodeURIComponent(token) : ''
+  // C-3a：始终指向「引入语 + 留言」那个地址。
+  // 拼好的文件可能还没生成（历史留言、或上传时 TTS 正好没起），
+  // 由 `/voice/<id>-intro.mp3` 路由负责补拼；真拼不出来它会退回原录音。
+  // 所以这里不做条件判断 —— 少一句介绍可以，老人没声音不行。
+  const withIntro = !!fapi.introFileFor(voice.id) // 只是构段那一刻的快照，仅供排查
   return {
     type: 'family',
     name: from + '留言',
-    url: '/voice/' + voice.id + q,
+    url: '/voice/' + voice.id + '-intro.mp3' + q,
     dur,
     from,
     // C-3 播前确认：客户端看到它要先问一句，不自动响（§3.5）
     ask: true,
-    voiceId: voice.id
+    voiceId: voice.id,
+    withIntro: withIntro
   }
 }
 
