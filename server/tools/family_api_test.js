@@ -398,6 +398,13 @@ async function httpTests(base) {
   const ci = await fapi.composeIntro(upJ.id)
   ok(ci === null || typeof ci === 'string', 'composeIntro 不抛错（缺 ffmpeg/TTS 时返回 null）')
 
+  // 自愈兜底：一条从未拼过引入语的留言，请求 -intro 也必须能播出声音
+  const noIntro = fapi.saveVoice(Buffer.from('no-intro-yet-bytes'), 'audio/webm', 2, 'son')
+  const fb = await fetch(base + '/voice/' + noIntro.id + '-intro.mp3', { headers: H })
+  eq(fb.status, 200, '漏拼的留言请求 -intro 也返回 200（自动退回原录音）')
+  const fbLen = (await fb.arrayBuffer()).byteLength
+  eq(fbLen, Buffer.from('no-intro-yet-bytes').length, '兜底返回的就是原录音字节')
+
   // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
   // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
   const d0 = await fapi.probeDurationSec('D:/definitely/not/here.amr')

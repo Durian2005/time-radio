@@ -554,6 +554,7 @@ async function composeIntro(id) {
     intro = await synthToCache(introTextFor(hit.meta.from))
   } catch (e) {
     console.log('[voice] 引入语合成失败，退回原留言：' + e.message)
+    updateVoice(id, { introErrorAt: new Date().toISOString() })
     return null
   }
 
@@ -573,12 +574,13 @@ async function composeIntro(id) {
     const size = fs.statSync(tmp).size
     if (!size) throw new Error('拼接产出为空')
     fs.renameSync(tmp, out)
-    updateVoice(id, { introBytes: size, introAt: new Date().toISOString() })
+    updateVoice(id, { introBytes: size, introAt: new Date().toISOString(), introErrorAt: '' })
     console.log('[voice] 已合成主持人引入语 ' + id + '（' + size + ' 字节）')
     return out
   } catch (e) {
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch (e2) {}
     console.log('[voice] 引入语拼接失败，退回原留言：' + e.message)
+    updateVoice(id, { introErrorAt: new Date().toISOString() })
     return null
   }
 }
@@ -878,9 +880,31 @@ async function handle(req, res, u) {
     if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
 
     // 带 -intro：播"主持人引入语 + 留言"拼好的那一段（C-3a）
+    //
+    // 自愈设计：这里**不假设**文件已经存在。上传时通常会拼好；但如果当时
+    // TTS 没起、ffmpeg 没装、或者是这功能上线前就传的历史留言，就在这次请求里补拼。
+    // 补不上（或最近刚失败过）就**退回原留言** —— 少一句介绍可以，让老人没声音不行。
     if (mv[2]) {
-      const f = introFileFor(mv[1])
-      if (!f) return json(res, 404, { error: '这条还没有引入语版本' }), true
+      let f = introFileFor(mv[1])
+
+      if (!f) {
+        const hit2 = findVoice(mv[1])
+        if (!hit2) return json(res, 404, { error: '没有这条语音' }), true
+
+        // 负缓存：10 分钟内失败过就不再重试，否则每次播放都要重新等 TTS 超时
+        const triedAt = hit2.meta.introErrorAt ? Date.parse(hit2.meta.introErrorAt) : 0
+        const recentlyFailed = triedAt && (Date.now() - triedAt < 10 * 60 * 1000)
+
+        if (!recentlyFailed) f = await composeIntro(mv[1])
+        if (f) {
+          serveFile(req, res, f, 'audio/mpeg')
+          return true
+        }
+        console.log('[voice] 引入语不可用，退回原留言：' + mv[1])
+        serveFile(req, res, hit2.file, EXT_MIME[hit2.meta.ext])
+        return true
+      }
+
       serveFile(req, res, f, 'audio/mpeg')
       return true
     }
