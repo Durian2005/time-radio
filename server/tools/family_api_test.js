@@ -23,6 +23,8 @@ const http = require('http')
 const tmp = path.join(os.tmpdir(), 'tm-family-test-' + process.pid)
 fs.rmSync(tmp, { recursive: true, force: true })
 process.env.TIME_RADIO_DATA_DIR = tmp
+// 默认上限是 2；这里放大，免得前面那些用例互相把对方丢掉
+process.env.VOICE_MAX_QUEUE = '100'
 
 const store = require('../src/local_store.js')
 const fapi = require('../src/family_api.js')
@@ -124,6 +126,52 @@ console.log('\n[D] 列表与红线')
   banned.forEach(k => {
     ok(raw.indexOf('"' + k + '"') < 0, '元数据文件不含 ' + k + ' 字段')
   })
+}
+
+console.log('\n[D3] 有效期与队列上限')
+{
+  // 过期：把 expiresAt 手动改到过去，sweep 后应标记 expired 且不再排进时间线
+  const old = fapi.saveVoice(Buffer.from('old-voice'), 'audio/webm', 3, 'son')
+  const meta = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8'))
+  ok(!!meta.voices.find(v => v.id === old.id).expiresAt, '新建留言带有效期（expiresAt）')
+
+  const row = meta.voices.find(v => v.id === old.id)
+  row.expiresAt = new Date(Date.now() - 1000).toISOString()
+  fs.writeFileSync(fapi.META_FILE, JSON.stringify(meta, null, 2) + '\n', 'utf8')
+
+  fapi.sweep()
+  eq(fapi.listVoices(50).find(v => v.id === old.id).status, 'expired', '过期后状态为 expired')
+  ok(fapi.pendingVoices(50).every(v => v.id !== old.id), '过期的留言不会再排进时间线')
+
+  // 队列上限：临时调成 2，塞满后应丢掉最老的
+  const keep = fapi.LIMITS.maxQueue
+  fapi.LIMITS.maxQueue = 2
+
+  const extra = []
+  for (let i = 0; i < 4; i++) {
+    extra.push(fapi.saveVoice(Buffer.from('q' + i), 'audio/webm', 1, 'son').id)
+  }
+  const q = fapi.pendingVoices(50)
+  eq(q.length, 2, '队列上限生效：待插入只剩 2 条')
+  eq(q[0].id, extra[extra.length - 2], '留下的是最新的两条')
+  eq(q[1].id, extra[extra.length - 1], '最新那条也在')
+
+  const dropped = fapi.listVoices(50).filter(v => v.status === 'dropped')
+  ok(dropped.length > 0, '被挤掉的留言状态为 dropped（不是悄悄消失）')
+
+  fapi.LIMITS.maxQueue = keep
+}
+
+console.log('\n[D4] 状态不含"已听"（红线）')
+{
+  const items = fapi.listVoices(50)
+  ok(items.length > 0, '列表非空')
+  const keys = Object.keys(items[0])
+  ;['listened', 'played', 'heard', 'read'].forEach(k => {
+    ok(keys.indexOf(k) < 0, '列表字段不含 ' + k)
+  })
+  // aired 只是"已排进节目单"，文档与注释里都要说清它不等于"听了"
+  ok(['queued', 'aired', 'expired', 'dropped'].indexOf(items[0].status) >= 0, 'status 取值在四个已知状态内')
 }
 
 console.log('\n[D2] C-1 的数据接口（待插入 / 标记 / 老人令牌）')

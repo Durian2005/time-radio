@@ -534,7 +534,9 @@
         r2.className = 'row2'
         var meta = document.createElement('span')
         meta.className = 'meta'
-        meta.textContent = mmss(it.durSec) + ' · 已送达'
+        // 状态：排队中 → 已发出（已排进节目单，**不等于老人听了**）→ 已过期 / 没能送出
+        var STATUS_TEXT = { queued: '排队中', aired: '已发出', expired: '已过期', dropped: '没能送出' }
+        meta.textContent = mmss(it.durSec) + ' · ' + (STATUS_TEXT[it.status] || '已送达')
         // 没转成 mp3 的（比如 amr 碰上没装 ffmpeg 的服务器）必须标出来，
         // 否则子女以为送到了，老人那头点开没声音
         if (it.needsTranscode) meta.textContent += ' · 稍后可听'
