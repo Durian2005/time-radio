@@ -27,6 +27,7 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 const { spawn } = require('child_process')
+const http = require('http')
 const store = require('./local_store')
 const qr = require('./qr')
 const png = require('./png')
@@ -35,6 +36,8 @@ const DATA = store.DATA
 const VOICE_DIR = path.join(DATA, 'voices')
 const META_FILE = path.join(DATA, 'family-meta.json')
 const H5_DIR = path.resolve(__dirname, '..', 'h5')
+const TTS_BASE = (process.env.TTS_URL || 'http://127.0.0.1:7788').replace(/\/+$/, '')
+const TTS_CACHE = path.join(__dirname, '.tts-cache')
 
 // 身份只有这三个。不收姓名、不收手机号（FEATURES-V2 §3.5 零门槛）
 const ROLES = ['son', 'daughter', 'grandchild']
@@ -469,6 +472,118 @@ async function ensureMeta(id) {
 }
 
 // ---------------------------------------------------------------------------
+// C-3a：主持人引入语（FEATURES_V2 §F1）
+// ---------------------------------------------------------------------------
+// §F1 原文：**不要硬切**，要用主持人的语汇引入「下面这段，是您女儿留给您的。」
+// 播完直接回到节目；**不加提示音**，不额外停留 —— 它必须听起来像节目的一部分。
+//
+// 做法：把引入语和留言拼成**一段**音频，而不是插成两个时间线段。
+// 两个段之间会有换段间隙（实测平均 112ms），老人听得出"断了一下"；
+// 拼成一段则完全连贯，这也符合"像节目的一部分"。
+//
+// 铁律：任何一步失败（TTS 不可用 / ffmpeg 不可用 / 拼接出错）都必须退回原留言。
+// 加一句提示语，绝不能变成"老人听不到留言"。
+const INTRO_TEXT = {
+  son: '下面这段，是您儿子留给您的。',
+  daughter: '下面这段，是您女儿留给您的。',
+  grandchild: '下面这段，是孩子留给您的。',
+  elder: '下面这段，是您自己录的。'
+}
+
+function introTextFor(role) {
+  return INTRO_TEXT[role] || '下面这段，是家里人留给您的。'
+}
+
+/** 拼好的文件路径（同步探测，给 family_plan 用；不生成） */
+function introFileFor(id) {
+  if (!/^[a-f0-9]{8}$/.test(String(id || ''))) return null
+  const f = path.join(VOICE_DIR, id + '-intro.mp3')
+  try {
+    return fs.statSync(f).size > 0 ? f : null
+  } catch (e) {
+    return null
+  }
+}
+
+/** 让 7788 合成一句话，返回缓存里的 mp3 路径 */
+function synthToCache(text) {
+  return new Promise((resolve, reject) => {
+    const u = TTS_BASE + '/tts?text=' + encodeURIComponent(text)
+    const req = http.get(u, { timeout: 20000 }, res => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', d => { body += d })
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error('TTS HTTP ' + res.statusCode + ' ' + body.slice(0, 120)))
+        let j
+        try { j = JSON.parse(body) } catch (e) { return reject(new Error('TTS 返回不是 JSON')) }
+        const m = /([a-f0-9]{16})\.mp3/.exec(String(j.url || ''))
+        if (!m) return reject(new Error('TTS 返回里解析不出缓存 key'))
+        const f = path.join(TTS_CACHE, m[1] + '.mp3')
+        try {
+          if (fs.statSync(f).size > 0) return resolve(f)
+        } catch (e) {}
+        reject(new Error('TTS 缓存文件不存在'))
+      })
+    })
+    req.on('timeout', () => { req.destroy(new Error('TTS 超时')) })
+    req.on('error', reject)
+  })
+}
+
+/**
+ * 把「主持人引入语 + 留言」拼成 <id>-intro.mp3。
+ * 幂等：已存在且比原留言新就直接返回；失败返回 null（调用方退回原留言）。
+ */
+async function composeIntro(id) {
+  const hit = findVoice(id)
+  if (!hit) return null
+
+  const out = path.join(VOICE_DIR, id + '-intro.mp3')
+  try {
+    const o = fs.statSync(out)
+    const src = fs.statSync(hit.file)
+    if (o.size > 0 && o.mtimeMs >= src.mtimeMs) return out // 已经拼过且不旧
+  } catch (e) {}
+
+  const avail = await probeFfmpeg()
+  if (!avail) return null
+
+  let intro
+  try {
+    intro = await synthToCache(introTextFor(hit.meta.from))
+  } catch (e) {
+    console.log('[voice] 引入语合成失败，退回原留言：' + e.message)
+    return null
+  }
+
+  const tmp = out + '.part'
+  try {
+    await runFfmpeg([
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-i', intro,
+      '-i', hit.file,
+      '-filter_complex', '[0:a][1:a]concat=n=2:v=0:a=1[out]',
+      '-map', '[out]',
+      '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '48k',
+      // 输出是 *.part 临时名，ffmpeg 从扩展名猜不出容器，必须显式指定
+      '-f', 'mp3',
+      tmp
+    ], 30000)
+    const size = fs.statSync(tmp).size
+    if (!size) throw new Error('拼接产出为空')
+    fs.renameSync(tmp, out)
+    updateVoice(id, { introBytes: size, introAt: new Date().toISOString() })
+    console.log('[voice] 已合成主持人引入语 ' + id + '（' + size + ' 字节）')
+    return out
+  } catch (e) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch (e2) {}
+    console.log('[voice] 引入语拼接失败，退回原留言：' + e.message)
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
 // HTTP 小工具（本模块自足，不依赖 gen_scheduler 的内部函数）
 // ---------------------------------------------------------------------------
 function json(res, code, obj) {
@@ -727,6 +842,8 @@ async function handle(req, res, u) {
 
     // 统一转码：所有格式都收下，能转就转成 mp3（没 ffmpeg 时如实标记）
     const t = await transcodeToMp3(r.id)
+    // C-3a：顺手把这句引入语拼好。失败不影响留言本身（composeIntro 内部已经兜住）
+    const introFile = await composeIntro(r.id)
     console.log('[voice] ' + buf.length + ' 字节 type=' + (req.headers['content-type'] || '-') +
       ' dur=' + (req.headers['x-dur-sec'] || '-') + ' from=' + me.role +
       ' → 已保存 ' + r.id + '；转码：' + (t.ok ? (t.skipped ? '无需转码' : '已转 mp3') : '未转（' + t.reason + '）'))
@@ -736,7 +853,8 @@ async function handle(req, res, u) {
       createdAt: r.createdAt,
       durSec: durFixed || (hit0 ? hit0.meta.durSec : 0),
       transcoded: !!(t.ok && !t.skipped),
-      transcodeNote: t.ok ? (t.skipped ? '' : '已转成 mp3') : t.reason
+      transcodeNote: t.ok ? (t.skipped ? '' : '已转成 mp3') : t.reason,
+      hasIntro: !!introFile
     }), true
   }
 
@@ -753,11 +871,19 @@ async function handle(req, res, u) {
   // 必须校验令牌：光有 id 不等于有权限。id 只有 32 位随机，
   // 但"链接即权限"这种设计一旦被转发（微信里点一下"分享"就出去了），
   // 家人的私密语音就等于公开。所以这里跟列表接口用同一套鉴权。
-  const mv = /^\/voice\/([a-f0-9]{8})(?:\.mp3)?$/.exec(p)
+  const mv = /^\/voice\/([a-f0-9]{8})(-intro)?(?:\.mp3)?$/.exec(p)
   if (mv) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
     const me = auth(req, u)
     if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
+
+    // 带 -intro：播"主持人引入语 + 留言"拼好的那一段（C-3a）
+    if (mv[2]) {
+      const f = introFileFor(mv[1])
+      if (!f) return json(res, 404, { error: '这条还没有引入语版本' }), true
+      serveFile(req, res, f, 'audio/mpeg')
+      return true
+    }
 
     let hit = await ensureMeta(mv[1])
     if (!hit) return json(res, 404, { error: '没有这条语音' }), true
@@ -801,5 +927,8 @@ module.exports = {
   probeFfmpeg,
   probeDurationSec,
   transcodeToMp3,
-  updateVoice
+  updateVoice,
+  introTextFor,
+  introFileFor,
+  composeIntro
 }
