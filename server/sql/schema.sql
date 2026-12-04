@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS segments (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   episode_id  BIGINT UNSIGNED NOT NULL,
   idx         INT             NOT NULL COMMENT '段序，从 0 开始',
-  type        VARCHAR(16)     NOT NULL COMMENT 'archive / music / live',
+  type        VARCHAR(16)     NOT NULL COMMENT 'archive / music / live / family',
   name        VARCHAR(64)     NOT NULL DEFAULT '',
   chars       INT             NOT NULL DEFAULT 0 COMMENT 'live 段文本字数',
   dur         DECIMAL(9,1)    NOT NULL DEFAULT 0 COMMENT '时长（秒）',
