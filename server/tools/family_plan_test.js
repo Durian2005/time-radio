@@ -135,6 +135,17 @@ console.log('\n[D] planOnce + commit（接真存储）')
   const meta = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8'))
   ok(meta.voices.every(v => !!v.insertedAt), '两条留言都标记了 insertedAt')
   ok(meta.voices.every(v => !v.playedAt && !v.played && !v.listenedAt), '没有任何"已听"字段')
+
+  // C-3a：拼好主持人引入语之后，family 段应该指向「引入语 + 留言」那一段
+  const pv = fapi.saveVoice(Buffer.from('with-intro'), 'audio/webm', 5, 'daughter')
+  const segBefore = fplan.buildFamilySegment({ id: pv.id, from: 'daughter', durSec: 5 }, 'tok')
+  eq(segBefore.withIntro, false, '还没拼引入语时 withIntro=false')
+  ok(segBefore.url.indexOf('-intro') < 0, '还没拼时 url 指向原留言')
+
+  fs.writeFileSync(path.join(fapi.VOICE_DIR, pv.id + '-intro.mp3'), Buffer.from('x'))
+  const segAfter = fplan.buildFamilySegment({ id: pv.id, from: 'daughter', durSec: 5 }, 'tok')
+  eq(segAfter.withIntro, true, '拼好后 withIntro=true')
+  eq(segAfter.url, '/voice/' + pv.id + '-intro.mp3?t=tok', '拼好后 url 指向引入语版本')
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

@@ -373,6 +373,31 @@ async function httpTests(base) {
   eq(headRes.status, 200, 'HEAD 也返回 200')
   eq(headRes.headers.get('content-length'), String(qrBuf.length), 'HEAD 带正确的 Content-Length')
 
+  // ---- C-3a 主持人引入语 ----
+  eq(fapi.introTextFor('son'), '下面这段，是您儿子留给您的。', '儿子 → 引入语文案')
+  eq(fapi.introTextFor('daughter'), '下面这段，是您女儿留给您的。', '女儿 → 引入语文案')
+  ok(/孩子/.test(fapi.introTextFor('grandchild')), '孙辈说「孩子」，不说「孙辈」')
+  ok(/家里人/.test(fapi.introTextFor('nobody')), '不认识的身份有兜底文案')
+  eq(fapi.introFileFor('deadbeef'), null, '没拼过引入语 → null')
+
+  // 伪造一个"已拼好"的文件，验证探测与路由（不依赖真 TTS / ffmpeg）
+  const introPath = path.join(fapi.VOICE_DIR, upJ.id + '-intro.mp3')
+  const fakeIntro = Buffer.from('fake-intro-mp3')
+  fs.writeFileSync(introPath, fakeIntro)
+  ok(!!fapi.introFileFor(upJ.id), '拼好的文件能被探测到')
+
+  const introGet = await fetch(base + '/voice/' + upJ.id + '-intro.mp3', { headers: H })
+  eq(introGet.status, 200, '引入语版本可以取回')
+  eq(introGet.headers.get('content-type'), 'audio/mpeg', '引入语版本按 mp3 发')
+  eq(Number(introGet.headers.get('content-length')), fakeIntro.length, '长度与原文件一致')
+
+  eq((await fetch(base + '/voice/' + upJ.id + '-intro.mp3')).status, 401, '引入语版本也要令牌')
+  eq((await fetch(base + '/voice/deadbeef-intro.mp3', { headers: H })).status, 404, '没有引入语 → 404')
+
+  // 没有 ffmpeg / 没有 TTS 时必须返回 null 而不是抛错（否则一次上传就把服务搞挂）
+  const ci = await fapi.composeIntro(upJ.id)
+  ok(ci === null || typeof ci === 'string', 'composeIntro 不抛错（缺 ffmpeg/TTS 时返回 null）')
+
   // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
   // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
   const d0 = await fapi.probeDurationSec('D:/definitely/not/here.amr')

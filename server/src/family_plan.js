@@ -39,15 +39,23 @@ function buildFamilySegment(voice, token) {
   const from = voice.fromLabel || fapi.ROLE_LABEL[voice.from] || '家人'
   const dur = Number.isFinite(voice.durSec) ? Math.max(0, Math.round(voice.durSec)) : 0
   const q = token ? '?t=' + encodeURIComponent(token) : ''
+  // C-3a：有「主持人引入语 + 留言」拼好的版本就用它（听起来像节目的一部分，
+  // 而不是突然冒出的一段陌生人声）；没有就退回原留言 —— 宁可少一句介绍，
+  // 也不能让老人听不到。
+  const withIntro = !!fapi.introFileFor(voice.id)
+  const url = withIntro
+    ? '/voice/' + voice.id + '-intro.mp3' + q
+    : '/voice/' + voice.id + q
   return {
     type: 'family',
     name: from + '留言',
-    url: '/voice/' + voice.id + q,
+    url: url,
     dur,
     from,
     // C-3 播前确认：客户端看到它要先问一句，不自动响（§3.5）
     ask: true,
-    voiceId: voice.id
+    voiceId: voice.id,
+    withIntro: withIntro
   }
 }
 
