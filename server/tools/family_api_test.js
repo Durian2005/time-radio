@@ -26,6 +26,8 @@ process.env.TIME_RADIO_DATA_DIR = tmp
 
 const store = require('../src/local_store.js')
 const fapi = require('../src/family_api.js')
+const qrMod = require('../src/qr.js')
+const pngMod = require('../src/png.js')
 
 let pass = 0
 const fails = []
@@ -329,8 +331,54 @@ async function httpTests(base) {
 
   // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
   // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
+  // ---- /family/qr ----
+  const qrRes = await fetch(base + '/family/qr')
+  eq(qrRes.status, 200, '/family/qr 返回 200')
+  eq(qrRes.headers.get('content-type'), 'image/png', '内容是 image/png')
+  const qrBuf = Buffer.from(await qrRes.arrayBuffer())
+  eq(qrBuf.slice(1, 4).toString('latin1'), 'PNG', '是合法 PNG（签名对）')
+  ok(qrBuf.length > 300, '图片不是空的（' + qrBuf.length + ' 字节）')
+
+  // 逐字节比对：路由应该用 Host 头 + 家庭码拼出地址。
+  // 如果拼错（端口、路径、参数），这里的字节就会不一致。
+  {
+    const port = new URL(base).port
+    const expectedText = 'http://127.0.0.1:' + port + '/h5?code=' + CODE
+    const q = qrMod.encode(expectedText)
+    const scale = Math.max(2, Math.floor(200 / (q.size + 8)))
+    const expected = pngMod.fromModules(q.modules, { scale: scale, margin: 4 })
+    eq(qrBuf.equals(expected), true, '图片内容 = 用 Host+家庭码重新生成的那张（拼址正确）')
+  }
+
+  // size 参数：合法范围内越小图越小
+  const smallQr = Buffer.from(await (await fetch(base + '/family/qr?size=120')).arrayBuffer())
+  const bigQr = Buffer.from(await (await fetch(base + '/family/qr?size=600')).arrayBuffer())
+  ok(smallQr.length < qrBuf.length, 'size=120 比默认 200 小')
+  ok(bigQr.length > qrBuf.length, 'size=600 比默认 200 大')
+  const w120 = pngMod.readHeader(smallQr).width
+  ok(w120 <= 120, 'size=120 时宽度不超过 120（实际 ' + w120 + '，按整格取整）')
+  ok(w120 > 60, 'size=120 时宽度不至于小到扫不出（实际 ' + w120 + '）')
+
+  // 越界值被夹住，不会生成巨图或凭空报错
+  const huge = Buffer.from(await (await fetch(base + '/family/qr?size=99999')).arrayBuffer())
+  ok(pngMod.readHeader(huge).width <= 632, 'size 超上限被夹到 600（实际宽度 ' + pngMod.readHeader(huge).width + '）')
+
+  // 非内网来源：没配 SERVER_TOKEN 时不给（二维码里含家庭码）
+  const outside = await fetch(base + '/family/qr', { headers: { 'X-Forwarded-For': '8.8.8.8' } })
+  eq(outside.status, 403, '公网来源取二维码 → 403')
+
+  eq((await fetch(base + '/family/qr', { method: 'POST' })).status, 405, '二维码不接受 POST')
+
+  const headRes = await fetch(base + '/family/qr', { method: 'HEAD' })
+  eq(headRes.status, 200, 'HEAD 也返回 200')
+  eq(headRes.headers.get('content-length'), String(qrBuf.length), 'HEAD 带正确的 Content-Length')
+
+  // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
+  // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
   const d0 = await fapi.probeDurationSec('D:/definitely/not/here.amr')
   eq(d0, 0, 'ffprobe 读不到文件 → 返回 0，不抛错')
+
+
 }
 
 // ===========================================================================

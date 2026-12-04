@@ -28,6 +28,8 @@ const path = require('path')
 const crypto = require('crypto')
 const { spawn } = require('child_process')
 const store = require('./local_store')
+const qr = require('./qr')
+const png = require('./png')
 
 const DATA = store.DATA
 const VOICE_DIR = path.join(DATA, 'voices')
@@ -520,6 +522,20 @@ function clientIp(req) {
 }
 
 /**
+ * 是不是本机/局域网。与 gen_scheduler 里那份判断规则保持一致：
+ * 没配 SERVER_TOKEN 时，含家庭码的接口（/family/code、/family/qr）只给内网看。
+ */
+function isPrivateIp(ip) {
+  const a = String(ip || '').replace(/^::ffff:/, '')
+  if (a === '127.0.0.1' || a === '::1') return true
+  const m = /^(\d{1,3})\.(\d{1,3})\./.exec(a)
+  if (!m) return false
+  const x = +m[1]
+  const y = +m[2]
+  return x === 10 || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168)
+}
+
+/**
  * 发音频。iOS 的播放器会先发 bytes=0-1 探测，服务端只回 200 全量流的表现是
  * 「点了没反应」—— Range 必须真处理（这条坑 /audio 上踩过，这里不再踩）。
  */
@@ -604,6 +620,53 @@ async function handle(req, res, u) {
   if (STATIC_FILES[p]) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
     serveStatic(req, res, STATIC_FILES[p])
+    return true
+  }
+
+  if (p === '/family/qr') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
+    if (!allowRate('qr:' + clientIp(req), 20, 60 * 1000)) {
+      return json(res, 429, { error: '请求太频繁，稍后再试' }), true
+    }
+    // 二维码里含家庭码，保护级别与 /family/code 一致：
+    // 配了 SERVER_TOKEN 的走全局口令闸；没配时只允许本机/局域网来取。
+    if (!process.env.SERVER_TOKEN && !isPrivateIp(clientIp(req))) {
+      return json(res, 403, {
+        error: '二维码只在本机/局域网可取',
+        hint: '生产环境请设置 SERVER_TOKEN；未配置时公网读不到'
+      }), true
+    }
+
+    const family = store.getFamily()
+    // 用请求头里的 host 拼地址，复用 /tts 拼 url 的做法：局域网与公网两种部署各自成立，
+    // 不需要额外配置项。小程序用 <image src> 直接显示这张图。
+    const host = String(req.headers.host || '127.0.0.1').replace(/[\r\n]/g, '')
+    const text = 'http://' + host + '/h5?code=' + family.code
+
+    const wantSize = parseInt(u.searchParams.get('size'), 10)
+    const target = Number.isFinite(wantSize) ? Math.min(600, Math.max(120, wantSize)) : 200
+
+    let q
+    try {
+      q = qr.encode(text)
+    } catch (e) {
+      return json(res, 500, { error: '二维码生成失败：' + e.message }), true
+    }
+    // 目标宽度 ≈ (格数 + 两边留白) × 每格像素
+    const scale = Math.max(2, Math.floor(target / (q.size + 8)))
+    const buf = png.fromModules(q.modules, { scale: scale, margin: 4 })
+
+    try {
+      res.writeHead(200, {
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'image/png',
+        'Content-Length': buf.length,
+        // 家庭码不变，这张图可以缓存；但换了码就必须立刻变，所以 no-store 更安全
+        'Cache-Control': 'no-store'
+      })
+      if (req.method === 'HEAD') return res.end(), true
+      res.end(buf)
+    } catch (e) {}
     return true
   }
 
