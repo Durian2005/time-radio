@@ -151,7 +151,7 @@
   function doJoin() {
     var code = ($('code').value || '').replace(/\D/g, '')
     if (code.length !== 6) return toast('家庭码是 6 位数字')
-    if (!state.role) return toast('先选一下你是老人家的谁')
+    if (!state.role) return toast('请选择你与老人的关系')
 
     var btn = $('btn-join')
     btn.disabled = true
