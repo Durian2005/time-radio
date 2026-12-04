@@ -13,6 +13,7 @@
     "stop": "node src/stop_ports.js",
     "url": "node src/lan_ip.js",
     "clear": "node src/clear_cache.js --yes",
+    "clean:voices": "node src/clean_voices.js",
     "migrate": "node src/migrate_secrets.js",
     "sim": "node src/sim_player.js",
     "build:episode": "node src/build_episode.js",

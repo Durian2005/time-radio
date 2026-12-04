@@ -59,7 +59,9 @@ const JOIN_RATE = { max: 6, windowMs: 60 * 1000 }
 // 可覆盖（单测会临时改小，验证"超限丢最老的"）
 const LIMITS = {
   ttlHours: parseInt(process.env.VOICE_TTL_HOURS || '48', 10),
-  maxQueue: parseInt(process.env.VOICE_MAX_QUEUE || '2', 10)
+  maxQueue: parseInt(process.env.VOICE_MAX_QUEUE || '2', 10),
+  // 已结束的留言（已发出/已过期/没能送出）保留几天后物理删除，避免磁盘无限增长
+  retainDays: parseInt(process.env.VOICE_RETAIN_DAYS || '7', 10)
 }
 
 /** 有效期的真实值：历史留言没有 expiresAt，就按 createdAt + TTL 推算，别让它们永不过期 */
@@ -115,6 +117,11 @@ function sweep(now) {
   }
 
   if (changed) writeMeta(meta)
+
+  // 顺手清掉早就结束的老留言（磁盘增长治理）。
+  // 放在这里是因为 sweep 每次上传/列表都会跑，不需要额外的定时任务。
+  try { purgeVoices() } catch (e) {}
+
   return changed
 }
 
@@ -321,6 +328,66 @@ function findVoice(id) {
   if (!v) return null
   const file = path.join(VOICE_DIR, v.id + '.' + v.ext)
   return fs.existsSync(file) ? { meta: v, file } : null
+}
+
+/** 一条留言会产出的所有文件（原文 + 转码 mp3 + 引入语版本） */
+function filesOfVoice(v) {
+  return [
+    path.join(VOICE_DIR, v.id + '.' + v.ext),
+    path.join(VOICE_DIR, v.id + '.mp3'),
+    path.join(VOICE_DIR, v.id + '-intro.mp3')
+  ]
+}
+
+function unlinkAll(files) {
+  for (const f of files) {
+    try { if (fs.existsSync(f)) fs.unlinkSync(f) } catch (e) {}
+  }
+}
+
+/** 删掉一条留言：文件 + 元数据一起清掉。子女端主动删除用 */
+function deleteVoice(id) {
+  if (!/^[a-f0-9]{8}$/.test(String(id || ''))) return { ok: false, status: 400, error: 'id 不对' }
+  const meta = readMeta()
+  const idx = meta.voices.findIndex(v => v.id === id)
+  if (idx < 0) return { ok: false, status: 404, error: '没有这条语音' }
+
+  unlinkAll(filesOfVoice(meta.voices[idx]))
+  meta.voices.splice(idx, 1)
+  writeMeta(meta)
+  return { ok: true, id: id }
+}
+
+/**
+ * 物理清理：把「已经有结论的」老留言连同文件删掉。
+ *
+ * 为什么需要：每条留言会产生 1–2 个文件（原文 + -intro），而它们此前**永不删除**，
+ * `data/voices` 会一直涨。这里只清三类已结束的（已发出 / 已过期 / 没能送出），
+ * 且必须超过保留天数；**排队中的即使老也不删** —— 它还没轮到，别让它凭空消失。
+ */
+function purgeVoices(opts) {
+  const o = opts || {}
+  const days = Number.isFinite(o.retainDays) ? o.retainDays : LIMITS.retainDays
+  const cutoff = Date.now() - days * 24 * 3600 * 1000
+  const meta = readMeta()
+  const keep = []
+  const gone = []
+  for (const v of meta.voices) {
+    const st = voiceStatus(v)
+    const created = Date.parse(v.createdAt || '') || 0
+    const finished = (st === 'aired' || st === 'expired' || st === 'dropped')
+    if (finished && created && created < cutoff) {
+      gone.push(v)
+      continue
+    }
+    keep.push(v)
+  }
+  if (!gone.length) return 0
+
+  for (const v of gone) unlinkAll(filesOfVoice(v))
+  writeMeta({ tokens: meta.tokens, voices: keep })
+  console.log('[voice] 清理旧留言 ' + gone.length + ' 条（保留 ' + days + ' 天）')
+  return gone.length
 }
 
 // ---------------------------------------------------------------------------
@@ -954,6 +1021,18 @@ async function handle(req, res, u) {
   // 必须校验令牌：光有 id 不等于有权限。id 只有 32 位随机，
   // 但"链接即权限"这种设计一旦被转发（微信里点一下"分享"就出去了），
   // 家人的私密语音就等于公开。所以这里跟列表接口用同一套鉴权。
+  // POST /voice/<id>/delete —— 子女端删除某条留言（文件与元数据一起清）
+  const mdel = /^\/voice\/([a-f0-9]{8})\/delete$/.exec(p)
+  if (mdel) {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' }), true
+    const me = auth(req, u)
+    if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
+    const r = deleteVoice(mdel[1])
+    if (!r.ok) return json(res, r.status, r), true
+    console.log('[voice] 已删除 ' + mdel[1] + '（来自 ' + me.role + '）')
+    return json(res, 200, { ok: true, id: mdel[1] }), true
+  }
+
   const mv = /^\/voice\/([a-f0-9]{8})(-intro)?(?:\.mp3)?$/.exec(p)
   if (mv) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' }), true
@@ -1038,5 +1117,8 @@ module.exports = {
   updateVoice,
   introTextFor,
   introFileFor,
-  composeIntro
+  composeIntro,
+  deleteVoice,
+  purgeVoices,
+  filesOfVoice
 }
