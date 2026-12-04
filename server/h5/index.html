@@ -27,7 +27,7 @@
     </label>
 
     <div class="field">
-      <span>你是老人家的</span>
+      <span>你与老人的关系</span>
       <div class="roles" id="roles">
         <button type="button" data-role="son">儿子</button>
         <button type="button" data-role="daughter">女儿</button>
@@ -41,7 +41,11 @@
   <!-- ② 录音 -->
   <section id="view-record" class="view" hidden>
     <h1>留一段话</h1>
-    <p class="hint">老人下次开机就会听到。最长 60 秒。</p>
+    <p class="hint">
+      老人下次开机就会听到。最长 60 秒。<br>
+      这里只适合留一句问候，比如「今天降温，多穿点」。<br>
+      <strong>请不要用它交代紧急或重要的事</strong> —— 系统不保证一定送到。
+    </p>
 
     <div class="timer" id="timer">00:00</div>
     <div class="hint" id="timer-note" hidden style="text-align:center;margin:-14px 0 18px"></div>
@@ -61,7 +65,10 @@
   <!-- ③ 列表 -->
   <section id="view-list" class="view" hidden>
     <h1>已发的留言</h1>
-    <p class="hint">只显示「已送达」。老人听没听，不会告诉你。</p>
+    <p class="hint">
+      只显示「已送达」。老人听没听，不会告诉你。<br>
+      一次留一条就够了 —— 老人每次开机只会听到一条，其余的排队等下次。
+    </p>
 
     <ul id="items" class="items"></ul>
     <button id="btn-goto-record" class="primary">再录一段</button>

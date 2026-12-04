@@ -4,7 +4,7 @@
   "private": true,
   "description": "时光机电台后端：段落调度器 7797 + TTS 7788 + 媒体探针 7799",
   "scripts": {
-    "test": "node tools/local_store_test.js && node tools/cache_redis_test.js && node tools/db_rds_test.js && node tools/family_api_test.js && node tools/family_plan_test.js && node tools/h5_wav_test.js && node tools/h5_audio_meta_test.js",
+    "test": "node tools/local_store_test.js && node tools/cache_redis_test.js && node tools/db_rds_test.js && node tools/family_api_test.js && node tools/family_plan_test.js && node tools/h5_wav_test.js && node tools/h5_audio_meta_test.js && node tools/qr_test.js",
     "accept": "node src/accept.js",
     "start": "node src/start_demo.js",
     "tts": "node src/tts_server.js 7788",
@@ -13,6 +13,7 @@
     "stop": "node src/stop_ports.js",
     "url": "node src/lan_ip.js",
     "clear": "node src/clear_cache.js --yes",
+    "clean:voices": "node src/clean_voices.js",
     "migrate": "node src/migrate_secrets.js",
     "sim": "node src/sim_player.js",
     "build:episode": "node src/build_episode.js",

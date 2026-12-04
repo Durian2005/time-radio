@@ -1,6 +1,6 @@
 # 答辩证据清单
 
-> 更新：2026-11-26
+> 更新：2026-12-02
 > 用途：写初赛文档、录演示视频、答辩时直接抄。
 > 原则：**每条都要能指向文件或命令**；没有脚本或真机来源的数字不写。
 
@@ -49,7 +49,7 @@
 
 | 侧 | 项数 | 命令 |
 |---|---|---|
-| 服务端 | **276 项**（local_store 30 + cache_redis 17 + db_rds 29 + family_api 98 + family_plan 41 + h5_wav 40 + h5_audio_meta 21） | `cd server && npm test` |
+| 服务端 | **328 项**（local_store 30 / cache_redis 17 / db_rds 29 / family_api 112 / family_plan 41 / h5_wav 40 / h5_audio_meta 21 / qr 38） | `cd server && npm test` |
 | 客户端 | **245 项**（player 41 / queue 50 / play 42 / radio 89 / events 23） | `cd client && npm test` |
 | 合计 | **521 项** | 两条命令分别跑 |
 
@@ -134,7 +134,63 @@ cd server && node src/sim_player.js --speed=6
 
 ---
 
-## 九、相关文件
+## 九、子女端 H5 入口实测（2026-12-02）
+
+**要验证的命题**：微信内置浏览器能否打开「http + 内网 IP + 未备案域名」的页面。
+如果被拦，「老人端出二维码 → 子女扫码进 H5」这条设计当场作废，得改方案。
+
+**做法**：本地起临时静态服务（8080，`Cache-Control: no-store`），页面自带三项自检
+（当前地址 / `localStorage` / 同源 `fetch`）；服务端记录来源 IP 与 User-Agent 做交叉验证，
+避免"看起来能开"这种主观判断。
+
+**结果**：
+
+```
+HIT 10.20.126.96  [WECHAT] GET /h5?code=482917
+    UA: ... Android 16; ELI-AN00 ... MicroMessenger/8.0.80.3220 ... XWEB/1560053
+HIT 10.20.126.96  [WECHAT] GET /api/ping
+```
+
+| 检查项 | 结果 |
+|---|---|
+| 是否弹风险提示页 | **否**，直接渲染 |
+| 地址是否被重写 | 否，`?code=` 参数完整带进页面 |
+| `localStorage` | 可用（写入后读回成功） |
+| 同源 `fetch` | 可用 |
+| 内核 | 微信 XWeb（`XWEB/1560053`），非系统浏览器 |
+
+**可引用口径（必须带上条件）**：
+
+> 局域网 http + 内网 IP 场景下，安卓微信 8.0.80（XWeb 内核）可正常打开 H5：无风险提示页，
+> `localStorage` 与同源 `fetch` 均可用，URL 参数未被重写。
+> 设备 HONOR ELI-AN00 / Android 16，测量时间 2026-12-01 17:26。
+
+**尚未验证（不许写成已验证）**：
+
+- **iOS 微信**：WKWebView 与 XWeb 策略不同，尤其 `localStorage` 有 7 天不活跃清理策略
+- **公网 IP + http**：微信对内网地址基本不拦，公网环境可能弹风险提示；需 ECS 部署后复测
+
+**二维码入口真机验证（2026-12-04）**：
+
+- 服务端 `GET /family/qr` 实时生成 PNG（零依赖：`src/qr.js` + `src/png.js`，未引入任何第三方库）
+- 内容 = `http://<Host>/h5?code=<6 位家庭码>`，用请求头 `Host` 拼地址，局域网/公网两种部署各自成立
+- **手机扫码通过**：解出上述地址并进入 H5 绑定页，家庭码自动带进页面
+- 编码器正确性另有两道兜底：Reed-Solomon 用规范公开例子做已知答案（"HELLO WORLD" v1-M 的纠错码字逐个对上）；
+  单测会把 `/family/qr` 的返回与本地重算结果**逐字节比对**
+- 注意：**普通二维码，不是微信小程序码**。不依赖微信接口、不需要 appid 权限；
+  代价是没有平台背书，公网 http 下微信可能弹风险提示（未验证）
+
+**顺带确定的两条技术事实**：
+
+1. H5 与 API **同源**（都由 7797 提供），因此**不需要 CORS**，接口全用相对路径；
+2. `getUserMedia` / `MediaRecorder` 只在**安全上下文**可用。`http://内网IP` 下网页**不能直接录音**，
+   H5 已降级为「用手机录音机录一段 + 选文件上传」。
+   **因此现场演示"子女录音"必须在跑服务的那台机器上用 `localhost` 打开 H5**，
+   从别的设备访问局域网 IP 只能选文件。这一条要进彩排检查表。
+
+---
+
+## 十、相关文件
 
 | 文件 | 内容 |
 |---|---|
@@ -144,5 +200,7 @@ cd server && node src/sim_player.js --speed=6
 | `server/eval/baseline.json` | 事实正确率基准模板（待 M3 填） |
 | `server/eval/p0-loudness.md` | P0 实测与三个可选方案 |
 | `server/API.md` | 前后端接口契约 |
+| `server/h5/` | 子女端 H5（绑定 / 录音 / 已发列表） |
+| `server/src/family_api.js` | 家庭绑定、留言上传与播放（含音频鉴权） |
 | `server/SERVER_HANDOFF.md` | 部署一页纸 |
 | `DECISIONS.md` | 红线与历史决策 |
