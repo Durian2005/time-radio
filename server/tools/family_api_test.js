@@ -162,6 +162,43 @@ console.log('\n[D3] 有效期与队列上限')
   fapi.LIMITS.maxQueue = keep
 }
 
+console.log('\n[D5] 删除与清理（磁盘增长治理）')
+{
+  // 删除：文件与元数据都要没了
+  const d = fapi.saveVoice(Buffer.from('to-be-deleted'), 'audio/webm', 2, 'son')
+  fs.writeFileSync(path.join(fapi.VOICE_DIR, d.id + '-intro.mp3'), Buffer.from('x'))
+  ok(!!fapi.findVoice(d.id), '删除前能找到')
+  const r = fapi.deleteVoice(d.id)
+  eq(r.ok, true, '删除成功')
+  eq(fapi.findVoice(d.id), null, '删除后 findVoice 返回 null')
+  ok(!fs.existsSync(path.join(fapi.VOICE_DIR, d.id + '.webm')), '原文件已删')
+  ok(!fs.existsSync(path.join(fapi.VOICE_DIR, d.id + '-intro.mp3')), '引入语文件也删了（不留孤儿）')
+  ok(fapi.listVoices(50).every(v => v.id !== d.id), '元数据里也没了')
+  eq(fapi.deleteVoice(d.id).status, 404, '再删一次返回 404')
+  eq(fapi.deleteVoice('not-an-id').status, 400, '非法 id 返回 400')
+
+  // 清理：只清"已结束且超期"的，排队中的不动
+  const keepQ = fapi.saveVoice(Buffer.from('still-queued'), 'audio/webm', 2, 'son')
+  const oldAired = fapi.saveVoice(Buffer.from('old-aired'), 'audio/webm', 2, 'son')
+  fapi.markInserted([oldAired.id])
+
+  const meta2 = JSON.parse(fs.readFileSync(fapi.META_FILE, 'utf8'))
+  const oldDate = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString()
+  // 把两条都改成 30 天前创建：一条已发出、一条还在排队
+  for (const v of meta2.voices) {
+    if (v.id === oldAired.id || v.id === keepQ.id) v.createdAt = oldDate
+  }
+  fs.writeFileSync(fapi.META_FILE, JSON.stringify(meta2, null, 2) + '\n', 'utf8')
+
+  const purged = fapi.purgeVoices({ retainDays: 7 })
+  ok(purged >= 1, '至少清掉一条（已发出且超期）')
+  eq(fapi.findVoice(oldAired.id), null, '超期的已发出留言被物理删除')
+  ok(fapi.listVoices(50).some(v => v.id === keepQ.id), '排队中的即使超期也保留（还没轮到它）')
+
+  // 收尾：这条被改成"30 天前"的排队留言会干扰后面用例，删掉
+  fapi.deleteVoice(keepQ.id)
+}
+
 console.log('\n[D4] 状态不含"已听"（红线）')
 {
   const items = fapi.listVoices(50)
