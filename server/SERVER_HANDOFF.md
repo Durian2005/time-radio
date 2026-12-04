@@ -35,7 +35,7 @@ ls dist/manifest.json samples/fallback/fallback.mp3 episodes/timeline-1962-20min
 |---|---|---|
 | Node.js | ≥ 18 | **必需** |
 | Python 3 + edge-tts | `pip install -r requirements.txt` | **必需**（除非配了华为云或腾讯云 TTS 密钥，见 §2） |
-| ffmpeg | 系统包管理器装 | 可选，不装会退化为字节拼接，服务仍能跑 |
+| ffmpeg | 系统包管理器装 | **F1 家庭留言转码需要**（子女端 amr/webm → mp3）；不装则旧格式留言老人端可能无声（前端新录 WAV 可直接播）。不接 F1 时可选，主链路照常 |
 | pm2 | `npm i -g pm2` | 推荐，也可以开两个终端手动起 |
 
 需要装第三方依赖的情况只有一种：**要接 RDS / Redis**（赛题的云服务关联）。此时在 `<server>` 下执行 `npm install`（`package.json` 已写死 `mysql2` / `ioredis` 两个版本）。不接云服务就不用装，服务照常跑——两层都会自动降级。
