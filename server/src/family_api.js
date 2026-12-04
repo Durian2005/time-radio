@@ -48,6 +48,76 @@ const MAX_BYTES = 5 * 1024 * 1024
 const MAX_SEC = 60
 const JOIN_RATE = { max: 6, windowMs: 60 * 1000 }
 
+// 留言的有效期与排队上限。
+//
+// 为什么需要有效期：这类留言本质是「今天降温，多穿点」这种时效性问候。
+// 三天后才播出去，不是帮忙，是打扰。所以宁可丢掉，也不放一条过期的话。
+// 这也和 H5 上的免责提示一致：不承诺"一定送到"，只承诺"不会送出过期的"。
+//
+// 为什么需要排队上限：多个子女可能同时留。不设上限的话，老人一次开机只能听
+// 一条，其余会无限堆积，越堆越旧。超过上限就丢最老的那条。
+// 可覆盖（单测会临时改小，验证"超限丢最老的"）
+const LIMITS = {
+  ttlHours: parseInt(process.env.VOICE_TTL_HOURS || '48', 10),
+  maxQueue: parseInt(process.env.VOICE_MAX_QUEUE || '2', 10)
+}
+
+/** 有效期的真实值：历史留言没有 expiresAt，就按 createdAt + TTL 推算，别让它们永不过期 */
+function effectiveExpiryMs(v) {
+  if (v.expiresAt) return Date.parse(v.expiresAt)
+  const created = Date.parse(v.createdAt || '')
+  return created ? created + LIMITS.ttlHours * 3600 * 1000 : 0
+}
+
+/**
+ * 一条留言对外能说的状态。
+ * 红线：这里**没有** listened / played —— 子女永远不知道老人听没听。
+ * `aired` 只表示"已经排进节目单"，不等于"老人听到了"。
+ */
+function voiceStatus(v, nowMs) {
+  const t = nowMs || Date.now()
+  if (v.droppedAt) return 'dropped'
+  const exp = effectiveExpiryMs(v)
+  if (v.expiredAt || (exp && exp < t)) return 'expired'
+  if (v.insertedAt) return 'aired'
+  return 'queued'
+}
+
+/**
+ * 清理一次：标记过期 + 队列超限丢最老的。
+ * 幂等，可以每次请求都调（只在这些状态第一次出现时写盘）。
+ */
+function sweep(now) {
+  const t = now || Date.now()
+  const meta = readMeta()
+  let changed = false
+
+  for (const v of meta.voices) {
+    if (v.expiredAt || v.droppedAt) continue
+    const exp = effectiveExpiryMs(v)
+    if (exp && exp < t) {
+      v.expiredAt = new Date(t).toISOString()
+      changed = true
+    }
+  }
+
+  const queued = meta.voices
+    .filter(v => !v.insertedAt && !v.droppedAt && !v.expiredAt)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+
+  const over = queued.length - LIMITS.maxQueue
+  if (over > 0) {
+    for (const v of queued.slice(0, over)) {
+      v.droppedAt = new Date(t).toISOString()
+      v.dropReason = 'queue_full'
+      changed = true
+    }
+  }
+
+  if (changed) writeMeta(meta)
+  return changed
+}
+
 // 收下**所有**格式，不再用白名单卡人。
 // 理由：安卓系统录音机默认出 amr，iOS 出 m4a，浏览器出 webm/wav ——
 // 让用户在手机上找"能导出 m4a 的录音机"是不现实的。
@@ -202,9 +272,13 @@ function saveVoice(buf, contentType, durSec, role) {
     createdAt: created,
     // 送达 = 服务端已收下文件。这里**不记录**老人是否听过（F1 红线）
     deliveredAt: created,
+    // 过期后不再排进节目单：「今天的提醒」放到三天后就是打扰
+    expiresAt: new Date(Date.now() + LIMITS.ttlHours * 3600 * 1000).toISOString(),
     from: role
   })
   writeMeta(meta)
+  // 新留言进来可能让队列超限，顺手把最老的丢掉（保证时效性）
+  sweep()
   return { ok: true, id, createdAt: created }
 }
 
@@ -213,7 +287,9 @@ function saveVoice(buf, contentType, durSec, role) {
  * 字段刻意不含 listened / played —— 契约层面就不给这个能力。
  */
 function listVoices(limit) {
+  sweep()
   const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 20
+  const now = Date.now()
   return readMeta().voices
     .slice()
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
@@ -231,7 +307,11 @@ function listVoices(limit) {
       // 转码状态：没转成的让前端标一句，别让老人那边点开没声音
       transcoded: !!v.transcoded,
       needsTranscode: !!v.needsTranscode,
-      transcodeError: v.transcodeError || ''
+      transcodeError: v.transcodeError || '',
+      // 状态：queued / aired / expired / dropped
+      // aired 只表示"已排进节目单"，**不等于老人听了**（红线）
+      status: voiceStatus(v, now),
+      expiresAt: v.expiresAt || ''
     }))
 }
 
@@ -252,9 +332,10 @@ function findVoice(id) {
  * 也不允许知道（F1 红线）。所以这里用 insertedAt，不是 playedAt。
  */
 function pendingVoices(limit) {
+  sweep() // 先把过期/超限的标掉，免得排一条已经没意义的留言
   const n = Number.isInteger(limit) && limit > 0 ? limit : 20
   return readMeta().voices
-    .filter(v => !v.insertedAt)
+    .filter(v => !v.insertedAt && !v.droppedAt && !v.expiredAt)
     .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))) // 先录的先播
     .slice(0, n)
     .map(v => ({ id: v.id, durSec: v.durSec, from: v.from, createdAt: v.createdAt, ext: v.ext }))
@@ -933,6 +1014,9 @@ async function handle(req, res, u) {
 module.exports = {
   ROLES,
   ROLE_LABEL,
+  LIMITS,
+  voiceStatus,
+  sweep,
   MAX_BYTES,
   MAX_SEC,
   VOICE_DIR,
