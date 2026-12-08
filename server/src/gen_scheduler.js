@@ -736,6 +736,23 @@ async function handle(req, res) {
   }
 
   if (p === '/plan') {
+    // 留言可能是时间线建好之后才传上来的（子女随时会录）。
+    // 这里做一次轻量补插：有待播留言、而当前时间线里还没有 family 段，就插到第 0 段。
+    // 不重建整期 —— 其它段与老人的续播点都不动，只是前面多一问。
+    try {
+      if (!plan.items.some(it => it.type === 'family')) {
+        const fp = familyPlan.planOnce({ items: plan.items })
+        if (fp.insertedIds && fp.insertedIds.length) {
+          plan.items = fp.items
+          plan.total = fp.items.length
+          familyPlan.commit(fp.insertedIds)
+          log('mm', '时间线补插 ' + fp.insertedIds.length + ' 条家人留言')
+        }
+      }
+    } catch (e) {
+      log('warn', 'family 段补插失败（不影响播出）：' + (e && e.message))
+    }
+
     return sendJSON(res, 200, {
       ok: true,
       state: plan.state,
