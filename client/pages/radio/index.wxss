@@ -1408,3 +1408,31 @@ page {
 .ask-b:active {
   background: rgba(179, 151, 95, .12);
 }
+
+/* ── 信封小图案：纯 CSS 画，不用图片、不用 emoji（彩色表情跟复古机身不搭） ── */
+.ask-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6rpx;
+}
+.ask-mail {
+  position: relative;
+  width: 54rpx;
+  height: 40rpx;
+  border: 2rpx solid #b3975f;
+  border-radius: 6rpx;
+  margin-right: 14rpx;
+  flex: none;
+}
+.ask-mail-flap {
+  position: absolute;
+  left: 50%;
+  top: 2rpx;
+  width: 0;
+  height: 0;
+  margin-left: -23rpx;
+  border-left: 23rpx solid transparent;
+  border-right: 23rpx solid transparent;
+  border-top: 20rpx solid rgba(179, 151, 95, .75);
+}

@@ -572,10 +572,12 @@ Page({
         // 注意：此刻**不消费**续播点 —— 老人要是选「等会儿」，
         // 还得从他上次停的地方接着听，所以先把序号存起来。
         this.pendingResumeFrom = from
-        this.pendingAsk = { voiceId: first.voiceId || '', from: first.from || '家人' }
+        // 称呼统一：孙辈在口语里叫「孩子」，跟服务端主持人引入语保持一致
+        const who = first.from === '孙辈' ? '孩子' : (first.from || '家人')
+        this.pendingAsk = { voiceId: first.voiceId || '', from: who }
         this.setData({
           askShow: true,
-          askFrom: first.from || '家人',
+          askFrom: who,
           askDur: Number(first.dur) || 0
         })
         return
