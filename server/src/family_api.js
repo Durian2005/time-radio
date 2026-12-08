@@ -345,6 +345,28 @@ function unlinkAll(files) {
   }
 }
 
+/**
+ * 把一封已经排进时间线、但老人没听的留言**退回队列**。
+ *
+ * 为什么需要：planOnce 插入时就写了 insertedAt，而老人可能选「等会儿」或「今天不听了」。
+ * 没有退回的话，这封信从此不会再被问 —— 与"等会儿""今天"这两个词的字面意思相矛盾。
+ *
+ * 幂等：本来就没插入的，直接返回 released:false。
+ */
+function releaseVoice(id) {
+  if (!/^[a-f0-9]{8}$/.test(String(id || ''))) return { ok: false, status: 400, error: 'id 不对' }
+  const meta = readMeta()
+  const v = meta.voices.find(x => x.id === id)
+  if (!v) return { ok: false, status: 404, error: '没有这条语音' }
+  if (!v.insertedAt) return { ok: true, id: id, released: false }
+
+  delete v.insertedAt
+  delete v.insertedBy
+  writeMeta(meta)
+  console.log('[voice] 退回队列 ' + id + '（老人这次没听）')
+  return { ok: true, id: id, released: true }
+}
+
 /** 删掉一条留言：文件 + 元数据一起清掉。子女端主动删除用 */
 function deleteVoice(id) {
   if (!/^[a-f0-9]{8}$/.test(String(id || ''))) return { ok: false, status: 400, error: 'id 不对' }
@@ -1021,6 +1043,17 @@ async function handle(req, res, u) {
   // 必须校验令牌：光有 id 不等于有权限。id 只有 32 位随机，
   // 但"链接即权限"这种设计一旦被转发（微信里点一下"分享"就出去了），
   // 家人的私密语音就等于公开。所以这里跟列表接口用同一套鉴权。
+  // POST /voice/<id>/uninsert —— 老人没听（等会儿 / 今天不听），把信退回队列
+  const mrel = /^\/voice\/([a-f0-9]{8})\/uninsert$/.exec(p)
+  if (mrel) {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' }), true
+    const me = auth(req, u)
+    if (!me) return json(res, 401, { error: '请先绑定家庭码' }), true
+    const r = releaseVoice(mrel[1])
+    if (!r.ok) return json(res, r.status, r), true
+    return json(res, 200, r), true
+  }
+
   // POST /voice/<id>/delete —— 子女端删除某条留言（文件与元数据一起清）
   const mdel = /^\/voice\/([a-f0-9]{8})\/delete$/.exec(p)
   if (mdel) {
@@ -1119,6 +1152,7 @@ module.exports = {
   introFileFor,
   composeIntro,
   deleteVoice,
+  releaseVoice,
   purgeVoices,
   filesOfVoice
 }

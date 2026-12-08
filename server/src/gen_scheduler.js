@@ -610,8 +610,8 @@ async function handle(req, res) {
   // P1 新增两个写入口：/family/join（凭码加入）与 /voice（上传留言）
   const writeRoute = p === '/events' || p === '/memory' ||
     p === '/voice' || p === '/voice/' || p === '/family/join' ||
-    // 子女端删除某条留言：POST /voice/<id>/delete
-    /^\/voice\/[a-f0-9]{8}\/delete$/.test(p)
+    // 子女端删除 / 老人端退回队列：POST /voice/<id>/(delete|uninsert)
+    /^\/voice\/[a-f0-9]{8}\/(delete|uninsert)$/.test(p)
   if (req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === 'POST' && writeRoute)) {
     res.writeHead(405, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' })
     return res.end('method not allowed')

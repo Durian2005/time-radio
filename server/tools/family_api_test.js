@@ -199,6 +199,25 @@ console.log('\n[D5] 删除与清理（磁盘增长治理）')
   fapi.deleteVoice(keepQ.id)
 }
 
+console.log('\n[D6] 退回队列（老人选「等会儿」/「今天不听」）')
+{
+  const rv = fapi.saveVoice(Buffer.from('release-me'), 'audio/webm', 2, 'son')
+  ok(fapi.pendingVoices(50).some(v => v.id === rv.id), '新建的留言在待插入里')
+
+  fapi.markInserted([rv.id])
+  ok(!fapi.pendingVoices(50).some(v => v.id === rv.id), '排进时间线后不在待插入里')
+
+  const r = fapi.releaseVoice(rv.id)
+  eq(r.released, true, '退回成功')
+  ok(fapi.pendingVoices(50).some(v => v.id === rv.id), '退回后又能被排进时间线（信不会丢）')
+
+  eq(fapi.releaseVoice(rv.id).released, false, '再退一次幂等：released=false')
+  eq(fapi.releaseVoice('bad-id').status, 400, '非法 id → 400')
+  eq(fapi.releaseVoice('deadbeef').status, 404, '不存在 → 404')
+
+  fapi.deleteVoice(rv.id)
+}
+
 console.log('\n[D4] 状态不含"已听"（红线）')
 {
   const items = fapi.listVoices(50)
@@ -489,6 +508,15 @@ async function httpTests(base) {
   eq(fb.status, 200, '漏拼的留言请求 -intro 也返回 200（自动退回原录音）')
   const fbLen = (await fb.arrayBuffer()).byteLength
   eq(fbLen, Buffer.from('no-intro-yet-bytes').length, '兜底返回的就是原录音字节')
+
+  // 退回队列（老人选「等会儿」/「今天不听」）：必须 POST + 带令牌
+  const rel = fapi.saveVoice(Buffer.from('release-http'), 'audio/webm', 2, 'son')
+  fapi.markInserted([rel.id])
+  eq((await fetch(base + '/voice/' + rel.id + '/uninsert', { method: 'POST', headers: H })).status, 200, 'POST 退回返回 200')
+  ok(fapi.pendingVoices(50).some(v => v.id === rel.id), 'HTTP 退回后又能排进时间线')
+  eq((await fetch(base + '/voice/' + rel.id + '/uninsert', { method: 'POST' })).status, 401, '无令牌退回 → 401')
+  eq((await fetch(base + '/voice/' + rel.id + '/uninsert', { headers: H })).status, 405, 'GET 退回 → 405')
+  fapi.deleteVoice(rel.id)
 
   // 时长探测：浏览器读不出 amr 的时长，服务端用 ffprobe 补。
   // 文件不存在时必须返回 0 而不是抛错，否则一个坏文件能让整条上传挂掉。
