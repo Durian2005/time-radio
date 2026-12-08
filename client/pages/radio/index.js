@@ -563,18 +563,29 @@ Page({
       // 现在改成：发现第 0 段是留言，就先问；问过了再决定从哪一段开始播。
       const first = (plan.items && plan.items[0]) || null
       if (first && first.ask) {
-        // 当天已经说过"今天不听了"的不再问，免得一天问八遍
-        if (this.askSkippedToday(first)) {
-          this.consumeResume()
-          this.playIdx(this.nextProgramFrom(from))
-          return
+        // 称呼统一：孙辈在口语里叫「孩子」，跟服务端主持人引入语保持一致
+        const who = first.from === '孙辈' ? '孩子' : (first.from || '家人')
+        // 令牌藏在段的 url 里（?t=...），退回队列时要用；
+        // voiceId 服务端有时不透出，也从 url 里兜一层（/voice/<8位hex>-intro.mp3）
+        const mt = /[?&]t=([^&]+)/.exec(first.url || '')
+        const mid = /\/voice\/([a-f0-9]{8})/.exec(first.url || '')
+        this.pendingAsk = {
+          voiceId: first.voiceId || (mid ? mid[1] : ''),
+          from: who,
+          token: mt ? decodeURIComponent(mt[1]) : ''
         }
         // 注意：此刻**不消费**续播点 —— 老人要是选「等会儿」，
         // 还得从他上次停的地方接着听，所以先把序号存起来。
         this.pendingResumeFrom = from
-        // 称呼统一：孙辈在口语里叫「孩子」，跟服务端主持人引入语保持一致
-        const who = first.from === '孙辈' ? '孩子' : (first.from || '家人')
-        this.pendingAsk = { voiceId: first.voiceId || '', from: who }
+
+        // 今天已经说过"不听了"：别再问，但也别把这封信吃掉 —— 退回队列，改天再问
+        if (this.askSkippedToday(first)) {
+          this.releaseLetter()
+          this.consumeResume()
+          this.playIdx(this.nextProgramFrom(from))
+          return
+        }
+
         this.setData({
           askShow: true,
           askFrom: who,
@@ -624,12 +635,23 @@ Page({
     this.playIdx(0)
   },
 
-  // 「等会儿」：这次先不听，直接从上次停的地方接着听节目
+  // 「等会儿」：这次先不听，直接从上次停的地方接着听节目；
+  // 同时把信退回队列 —— 否则服务端 insertedAt 已经写了，这封信就永远消失了。
   onAskLater() {
     this.setData({ askShow: false })
     const from = this.pendingResumeFrom || 0
+    this.releaseLetter()
     this.consumeResume()
     this.playIdx(this.nextProgramFrom(from))
+  },
+
+  /** 把"没听"的信退回队列。失败也不打断播节目 —— 最多是这封信丢了，不能让机器停在这儿 */
+  releaseLetter() {
+    const p = this.pendingAsk || {}
+    if (!p.voiceId) return
+    const q = p.token ? ('?t=' + encodeURIComponent(p.token)) : ''
+    post(this.host + '/voice/' + p.voiceId + '/uninsert' + q, {}, 5000).catch(() => {})
+    p.voiceId = '' // 一封信只退一次
   },
 
   /** 跳过留言时的起始段：留言占第 0 段，所以最早从第 1 段开始，且不越界 */
