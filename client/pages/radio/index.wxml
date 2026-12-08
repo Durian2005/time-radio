@@ -297,8 +297,11 @@
   <!-- 文案原则：说人话、不用"消息/通知/播放"这类词；三个选项都要能一眼看懂 -->
   <view class="pair-mask" wx:if="{{askShow}}"></view>
   <view class="pair" wx:if="{{askShow}}">
-    <text class="pair-t">有 {{askFrom}} 的一句话</text>
-    <text class="pair-d">{{askFrom}}给您留了一段话{{askDur > 0 ? '，大约 ' + askDur + ' 秒' : ''}}。现在听吗？</text>
+    <view class="ask-head">
+      <view class="ask-mail"><view class="ask-mail-flap"></view></view>
+      <text class="pair-t">{{askFrom}}的信</text>
+    </view>
+    <text class="pair-d">{{askFrom}}给您留了一封信{{askDur > 0 ? '，大约 ' + askDur + ' 秒' : ''}}。现在听吗？</text>
     <view class="pair-btn" bindtap="onAskListen">听</view>
     <view class="ask-b" bindtap="onAskLater">等会儿再听</view>
     <view class="ask-b" bindtap="onAskNoToday">今天不听了</view>
