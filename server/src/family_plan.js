@@ -78,9 +78,10 @@ function insertFamilySegments(items, opts) {
   const segs = picked.map(v => buildFamilySegment(v, o.token))
   const at = position === 'after-first' ? Math.min(1, list.length) : 0
   const out = list.slice(0, at).concat(segs, list.slice(at))
-
-  // 段序号会整体后移一位，这里显式重排，别让上层自己去猜
-  out.forEach((it, i) => { it.i = i })
+    // 段序号会整体后移一位，这里显式重排，别让上层自己去猜。
+    // 必须 map 成新对象：list.slice() 只浅拷贝数组、元素仍是原引用，
+    // 直接改 it.i 会连调用方传入的原数组一起污染（浅拷贝陷阱）。
+    .map((it, i) => Object.assign({}, it, { i }))
 
   return { items: out, insertedIds: picked.map(v => v.id) }
 }

@@ -97,6 +97,14 @@ console.log('\n[B] 插入位置与数量')
   // 空时间线也能插
   const r6 = fplan.insertFamilySegments([], { voices: [V('a1b2c3d4', 'son', 9)], token: 't' })
   eq(r6.items.length, 1, '空时间线插一条也不报错')
+
+  // 回归：不得改写调用方传入的原数组元素（浅拷贝陷阱）
+  // 旧实现 list.slice() 后直接 it.i = i，会连原数组元素的 i 一起改掉（纯函数承诺被破坏）。
+  const src = [{ type: 'archive', i: 0 }, { type: 'live', i: 1 }]
+  const rr = fplan.insertFamilySegments(src, { voices: [V('a1b2c3d4', 'son', 9)], token: 't' })
+  eq(src[0].i, 0, '原数组元素 i 未被改写（第一段）')
+  eq(src[1].i, 1, '原数组元素 i 未被改写（第二段）')
+  ok(rr.items[1] !== src[0], '返回的时间线段是新对象，不复用原数组引用')
 }
 
 console.log('\n[C] 红线：插入 ≠ 已听')

@@ -49,11 +49,11 @@
 
 | 侧 | 项数 | 命令 |
 |---|---|---|
-| 服务端 | **328 项**（local_store 30 / cache_redis 17 / db_rds 29 / family_api 112 / family_plan 41 / h5_wav 40 / h5_audio_meta 21 / qr 38） | `cd server && npm test` |
+| 服务端 | **373 项**（local_store 30 / cache_redis 17 / db_rds 29 / family_api 150 / family_plan 48 / h5_wav 40 / h5_audio_meta 21 / qr 38） | `cd server && npm test` |
 | 客户端 | **245 项**（player 41 / queue 50 / play 42 / radio 89 / events 23） | `cd client && npm test` |
-| 合计 | **521 项** | 两条命令分别跑 |
+| 合计 | **618 项** | 两条命令分别跑 |
 
-两边都是零外部服务、可离线复跑。更新：2026-12-03，F1 合入后服务端新增 family_plan / h5_wav / h5_audio_meta 三组，family_api 从 68 增至 98。
+两边都是零外部服务、可离线复跑。更新：2026-12-03，F1 合入后服务端新增 family_plan / h5_wav / h5_audio_meta 三组，family_api 从 68 增至 98；2026-12-10，family_plan 补 3 条浅拷贝回归、family_api 随留言生命周期扩容，服务端 328→373、合计 573→618。
 
 ---
 
