@@ -24,7 +24,7 @@
 //   const item = await this.segs.ensure(3, 8000)
 
 const { req } = require('../../api.js')
-const { API } = require('../../config.js')
+const { API, SERVER_TOKEN } = require('../../config.js')
 
 const DEFAULT_MIN_BYTES = 4096
 const DEFAULT_POLL_MS = 300      // 段还没就绪时的轮询间隔
@@ -70,7 +70,7 @@ function createSegmentClient(options) {
 
   function download(url) {
     return new Promise((resolve, reject) => {
-      wx.downloadFile({
+      const opt = {
         url,
         timeout: 20000,
         success: r => {
@@ -78,7 +78,10 @@ function createSegmentClient(options) {
           resolve(r.tempFilePath)
         },
         fail: reject
-      })
+      }
+      // 生产模式启用 SERVER_TOKEN 后，音频路由同样要鉴权，漏这个头会 401。
+      if (SERVER_TOKEN) opt.header = { 'X-Demo-Token': SERVER_TOKEN }
+      wx.downloadFile(opt)
     })
   }
 
