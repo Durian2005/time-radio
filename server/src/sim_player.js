@@ -22,8 +22,10 @@
 const http = require('http')
 
 function arg(name, def) {
-  const hit = process.argv.find(a => a.startsWith('--' + name + '='))
-  return hit ? hit.split('=')[1] : def
+  // 按前缀截取而不是 split('=')[1]：token 之类可能自带 '='，切分会把后半截丢掉
+  const prefix = '--' + name + '='
+  const hit = process.argv.find(a => a.startsWith(prefix))
+  return hit ? hit.slice(prefix.length) : def
 }
 
 const HOST = (arg('host', 'http://127.0.0.1:7797')).replace(/\/+$/, '')
