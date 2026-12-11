@@ -293,6 +293,20 @@
 
   <!-- ══════════════ 配对（首次） ══════════════ -->
   <!-- 必须能被关掉：之前点遮罩会被 onClosePair 挡回去，没配对成功的用户等于被困在这一层 -->
+  <!-- ░░░░░░░░░░ 播前确认（C-3b）：有家人留言先问一句，不自动响 ░░░░░░░░░░ -->
+  <!-- 文案原则：说人话、不用"消息/通知/播放"这类词；三个选项都要能一眼看懂 -->
+  <view class="pair-mask" wx:if="{{askShow}}"></view>
+  <view class="pair" wx:if="{{askShow}}">
+    <view class="ask-head">
+      <view class="ask-mail"><view class="ask-mail-flap"></view></view>
+      <text class="pair-t">{{askFrom}}的信</text>
+    </view>
+    <text class="pair-d">{{askFrom}}给您留了一封信{{askDur > 0 ? '，大约 ' + askDur + ' 秒' : ''}}。现在听吗？</text>
+    <view class="pair-btn" bindtap="onAskListen">听</view>
+    <view class="ask-b" bindtap="onAskLater">等会儿再听</view>
+    <view class="ask-b" bindtap="onAskNoToday">今天不听了</view>
+  </view>
+
   <view class="pair-mask" wx:if="{{showPair}}" bindtap="onClosePair"></view>
   <view class="pair" wx:if="{{showPair}}">
     <view class="pair-x" bindtap="onClosePair"><text>✕</text></view>

@@ -610,8 +610,8 @@ async function handle(req, res) {
   // P1 新增两个写入口：/family/join（凭码加入）与 /voice（上传留言）
   const writeRoute = p === '/events' || p === '/memory' ||
     p === '/voice' || p === '/voice/' || p === '/family/join' ||
-    // 子女端删除某条留言：POST /voice/<id>/delete
-    /^\/voice\/[a-f0-9]{8}\/delete$/.test(p)
+    // 子女端删除 / 老人端退回队列：POST /voice/<id>/(delete|uninsert)
+    /^\/voice\/[a-f0-9]{8}\/(delete|uninsert)$/.test(p)
   if (req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === 'POST' && writeRoute)) {
     res.writeHead(405, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' })
     return res.end('method not allowed')
@@ -736,6 +736,23 @@ async function handle(req, res) {
   }
 
   if (p === '/plan') {
+    // 留言可能是时间线建好之后才传上来的（子女随时会录）。
+    // 这里做一次轻量补插：有待播留言、而当前时间线里还没有 family 段，就插到第 0 段。
+    // 不重建整期 —— 其它段与老人的续播点都不动，只是前面多一问。
+    try {
+      if (!plan.items.some(it => it.type === 'family')) {
+        const fp = familyPlan.planOnce({ items: plan.items })
+        if (fp.insertedIds && fp.insertedIds.length) {
+          plan.items = fp.items
+          plan.total = fp.items.length
+          familyPlan.commit(fp.insertedIds)
+          log('mm', '时间线补插 ' + fp.insertedIds.length + ' 条家人留言')
+        }
+      }
+    } catch (e) {
+      log('warn', 'family 段补插失败（不影响播出）：' + (e && e.message))
+    }
+
     return sendJSON(res, 200, {
       ok: true,
       state: plan.state,

@@ -77,6 +77,10 @@ Page({
     sigWeak: false,
     paused: false,
     askStop: false,
+    // C-3b 播前确认：有家人留言时先问一句，不自动响（FEATURES_V2 §3.5）
+    askShow: false,
+    askFrom: '',
+    askDur: 0,
 
     playedCount: 0,
     lostCount: 0,
@@ -549,10 +553,48 @@ Page({
       })
       const from = Math.max(0, Math.min(this.startFrom || 0, plan.total - 1))
       this.startFrom = 0
-      // 规划成功了才消费续播点；失败路径要把它留着
-      this.lastIdx = 0
-      this.clearResume()
-      this.setData({ resumeText: '' })
+
+      // —— C-3b 播前确认 ——
+      // FEATURES_V2 §3.5：每条留言播之前都要老人点一下，不许自动响。
+      // 服务端把 `ask: true` + `from` 放在第 0 段上（family 段），这里消费它们。
+      //
+      // 顺带修掉一个洞：以前开机固定从"上次听到的那一段"续播，而留言插在第 0 段，
+      // 于是老人直接点「开机」永远听不到留言（必须点「再听一遍」才行）。
+      // 现在改成：发现第 0 段是留言，就先问；问过了再决定从哪一段开始播。
+      const first = (plan.items && plan.items[0]) || null
+      if (first && first.ask) {
+        // 称呼统一：孙辈在口语里叫「孩子」，跟服务端主持人引入语保持一致
+        const who = first.from === '孙辈' ? '孩子' : (first.from || '家人')
+        // 令牌藏在段的 url 里（?t=...），退回队列时要用；
+        // voiceId 服务端有时不透出，也从 url 里兜一层（/voice/<8位hex>-intro.mp3）
+        const mt = /[?&]t=([^&]+)/.exec(first.url || '')
+        const mid = /\/voice\/([a-f0-9]{8})/.exec(first.url || '')
+        this.pendingAsk = {
+          voiceId: first.voiceId || (mid ? mid[1] : ''),
+          from: who,
+          token: mt ? decodeURIComponent(mt[1]) : ''
+        }
+        // 注意：此刻**不消费**续播点 —— 老人要是选「等会儿」，
+        // 还得从他上次停的地方接着听，所以先把序号存起来。
+        this.pendingResumeFrom = from
+
+        // 今天已经说过"不听了"：别再问，但也别把这封信吃掉 —— 退回队列，改天再问
+        if (this.askSkippedToday(first)) {
+          this.releaseLetter()
+          this.consumeResume()
+          this.playIdx(this.nextProgramFrom(from))
+          return
+        }
+
+        this.setData({
+          askShow: true,
+          askFrom: who,
+          askDur: Number(first.dur) || 0
+        })
+        return
+      }
+
+      this.consumeResume()
       this.playIdx(from)
     } catch (e) {
       this.running = false
@@ -562,6 +604,77 @@ Page({
         hostWarn: '对不上频率 —— ' + ((e && e.message) || e)
       })
     }
+  },
+
+  /** 续播点用过就清掉：规划已经成功，这一份进度不再需要 */
+  consumeResume() {
+    this.lastIdx = 0
+    this.clearResume()
+    this.setData({ resumeText: '' })
+  },
+
+  /** 这条留言今天是不是已经被说过"今天不听" */
+  askSkippedToday(item) {
+    try {
+      const s = wx.getStorageSync('ask_skip_v1') || null
+      if (!s || !s.id) return false
+      if (s.id !== (item.voiceId || '')) return false
+      const d = new Date()
+      const day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()
+      return s.day === day
+    } catch (e) {
+      return false
+    }
+  },
+
+  // —— 播前确认的三个回答 ——
+  // 「听」：从第 0 段开始，播完留言自然接着播节目
+  onAskListen() {
+    this.setData({ askShow: false })
+    this.consumeResume()
+    this.playIdx(0)
+  },
+
+  // 「等会儿」：这次先不听，直接从上次停的地方接着听节目；
+  // 同时把信退回队列 —— 否则服务端 insertedAt 已经写了，这封信就永远消失了。
+  onAskLater() {
+    this.setData({ askShow: false })
+    const from = this.pendingResumeFrom || 0
+    this.releaseLetter()
+    this.consumeResume()
+    this.playIdx(this.nextProgramFrom(from))
+  },
+
+  /** 把"没听"的信退回队列。失败也不打断播节目 —— 最多是这封信丢了，不能让机器停在这儿 */
+  releaseLetter() {
+    const p = this.pendingAsk || {}
+    if (!p.voiceId) return
+    const q = p.token ? ('?t=' + encodeURIComponent(p.token)) : ''
+    post(this.host + '/voice/' + p.voiceId + '/uninsert' + q, {}, 5000).catch(() => {})
+    p.voiceId = '' // 一封信只退一次
+  },
+
+  /** 跳过留言时的起始段：留言占第 0 段，所以最早从第 1 段开始，且不越界 */
+  // 已知代价：续播点存的是"段序号"，而留言插进第 0 段会把后面所有段整体后移一位。
+  // 如果这条留言是今天才插进去的，老人的续播点就会差一段（约十几秒的内容）。
+  // 换成按段名匹配能彻底解决，但要动存储结构；这里按"宁可差一段"处理。
+  nextProgramFrom(from) {
+    const n = this.total || 1
+    const i = (from && from >= 1) ? from : 1
+    return Math.max(0, Math.min(i, n - 1))
+  },
+
+  // 「今天不听了」：同上，并记住今天别再问这条
+  onAskNoToday() {
+    try {
+      const d = new Date()
+      const day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()
+      wx.setStorageSync('ask_skip_v1', {
+        id: (this.pendingAsk && this.pendingAsk.voiceId) || '',
+        day: day
+      })
+    } catch (e) {}
+    this.onAskLater()
   },
 
   async waitPlan(host) {
