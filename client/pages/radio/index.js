@@ -596,6 +596,9 @@ Page({
       } else if (it.type === 'music') {
         name = '民乐选播 · 之' + CN[m++ % CN.length]
         cls = 'music'
+      } else if (it.type === 'family') {
+        // 家人留言段（F1）：服务端已给出「女儿留言」这类名称，不要翻成街头巷尾
+        name = it.name || '家人留言'
       } else {
         name = '街头巷尾 · 之' + CN[l++ % CN.length]
       }
@@ -826,13 +829,15 @@ Page({
     this.clearResume()
 
     const rows = this.rows || []
-    let openSec = 0, newsSec = 0, liveSec = 0, liveN = 0, musicSec = 0, musicN = 0, fbN = 0
+    let openSec = 0, newsSec = 0, liveSec = 0, liveN = 0
+    let musicSec = 0, musicN = 0, famSec = 0, famN = 0, fbN = 0
     rows.forEach(r => {
       if (r.fallback) { fbN++; return }
       if (r.type === 'archive') {
         if ((r.name || '').indexOf('开场') >= 0) openSec += r.dur
         else newsSec += r.dur
       } else if (r.type === 'music') { musicSec += r.dur; musicN++ }
+      else if (r.type === 'family') { famSec += r.dur; famN++ }
       else { liveSec += r.dur; liveN++ }
     })
 
@@ -848,13 +853,14 @@ Page({
     })
 
     const summary = []
+    if (famN) summary.push({ n: '家人留言 · ' + famN + ' 段', v: mmss(famSec) })
     if (openSec) summary.push({ n: '开场与报时', v: mmss(openSec) })
     if (newsSec) summary.push({ n: '新闻和报纸摘要', v: mmss(newsSec) })
     if (liveN) summary.push({ n: '街头巷尾 · ' + liveN + ' 段', v: mmss(liveSec) })
     if (musicN) summary.push({ n: '民乐选播 · ' + musicN + ' 段', v: mmss(musicSec) })
     summary.push({ n: '备用节目顶替', v: fbN + ' 段' })
 
-    const playedSec = openSec + newsSec + liveSec + musicSec
+    const playedSec = openSec + newsSec + liveSec + musicSec + famSec
     if (this.events) {
       this.events.add('session_end', {
         meta: { reason: 'end', played: rows.length, fallback: fbN, skips: this.skips || 0 }
