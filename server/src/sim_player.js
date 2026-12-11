@@ -12,7 +12,8 @@
  * 用法
  *   node src/sim_player.js               # 真实节奏，22 分钟
  *   node src/sim_player.js --speed=6     # 六倍速压测（播放窗口缩短，更容易缺货）
- *   node src/sim_player.js --host=http://10.20.0.1:7797
+ *   node src/sim_player.js --host=http://10.20.0.1:7797 --token=<SERVER_TOKEN>
+ *   （生产模式配了 SERVER_TOKEN 时，请求必须带 X-Demo-Token：--token 或环境变量 SERVER_TOKEN）
  *
  * ⚠️ 加速只压缩「播放时长」，不压缩「生成耗时」—— 所以 speed 越大越严苛。
  *    这是有意的：真机 1 倍速能过，六倍速也能过，才算有余量。
@@ -26,13 +27,15 @@ function arg(name, def) {
 }
 
 const HOST = (arg('host', 'http://127.0.0.1:7797')).replace(/\/+$/, '')
+const TOKEN = arg('token', process.env.SERVER_TOKEN || '')
 const SPEED = Math.max(1, parseFloat(arg('speed', '1')) || 1)
 const DEPTH = parseInt(arg('depth', '2'), 10)
 const WAIT_CUR = 8000
 
 function get(p, timeout) {
   return new Promise((resolve, reject) => {
-    const req = http.get(HOST + p, { timeout: timeout || 20000 }, res => {
+    const headers = TOKEN ? { 'X-Demo-Token': TOKEN } : {}
+    const req = http.get(HOST + p, { timeout: timeout || 20000, headers }, res => {
       let s = ''
       res.setEncoding('utf8')
       res.on('data', d => { s += d })
