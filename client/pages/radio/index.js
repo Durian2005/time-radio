@@ -618,7 +618,10 @@ Page({
     try {
       const s = wx.getStorageSync('ask_skip_v1') || null
       if (!s || !s.id) return false
-      if (s.id !== (item.voiceId || '')) return false
+      // id 统一从 pendingAsk 取：服务端有时不透出 voiceId，pendingAsk 已从 url 兜了一层。
+      // 两处各取各的会出现"记了但比不中"，同一天反复问同一封信。
+      const id = (this.pendingAsk && this.pendingAsk.voiceId) || (item && item.voiceId) || ''
+      if (!id || s.id !== id) return false
       const d = new Date()
       const day = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()
       return s.day === day
