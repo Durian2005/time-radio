@@ -74,7 +74,7 @@ npm run sched    # 7797
 cd server && ls dist/manifest.json samples/fallback/fallback.mp3
 ```
 
-从 GitHub clone 下来后，`dist/` 与 `samples/` 是空的，需要从 Releases 下载 `assets.tar.gz` 解到 `server/`：
+从 GitHub clone 下来后，`dist/` 与 `samples/` 是空的，需要从 [Releases · v1.0-assets](https://github.com/Durian2005/time-radio/releases/tag/v1.0-assets) 下载 `assets.tar.gz`（72.6 MB）解到 `server/`：
 
 ```bash
 tar -xzf assets.tar.gz -C server
